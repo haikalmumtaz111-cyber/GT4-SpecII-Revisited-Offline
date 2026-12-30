@@ -4,6 +4,7 @@
 
 #include "gt4r/app/app.h"
 #include "gt4r/app/car_picker.h"
+#include "gt4r/app/dspec_ui.h"
 #include "gt4r/formats/db/mod_cars.h"
 #include "gt4r/formats/db/mod_events.h"
 #include "gt4r/formats/db/mod_makers.h"
@@ -202,28 +203,55 @@ public:
             return;
         }
         const bool sub = sub_page();
+        const bool gt7 = dspec::gt7_theme();
         if (sub) { // a sub-page: its name in the title, back to its tab, and no tabs
-            page_header(app, ui, "SETTINGS  >  " + page_title_, "", std::string("< ") + kNames[page_]);
+            page_header(app, ui, dspec::t("SETTINGS") + "  >  " + dspec::t(page_title_), "", std::string("< ") + kNames[page_]);
             for (gt3r::UiRect& t : tabs_) t = {};
         } else {
-            page_header(app, ui, "SETTINGS", "GT4 R-Spec " GT4R_VERSION);
-            float x = 20;
-            for (int i = 0; i < tab_count_; ++i) {
-                tabs_[i] = {x, 25, ui.tab_width(kNames[i]), 17};
-                ui.tab(x, 25, 17, kNames[i], i == page_, on_tabs_ && i == page_);
-                x += tabs_[i].w + 6;
+            page_header(app, ui, "SETTINGS", "GT4 D-Spec 7 " GT4R_VERSION);
+            if (gt7) {
+                const gt3r::UiRect& S = ui.safe();
+                float total_w = 0;
+                std::vector<float> ws;
+                ws.reserve(size_t(tab_count_));
+                for (int i = 0; i < tab_count_; ++i) {
+                    const float tw = std::ceil(Ui::text_width(dspec::t(kNames[i]))) + 16.0f;
+                    ws.push_back(tw);
+                    total_w += tw + 5.0f;
+                }
+                const float max_w = S.w - 28.0f;
+                const float shrink = total_w > max_w ? max_w / total_w : 1.0f;
+                float x = S.x + 14.0f;
+                for (int i = 0; i < tab_count_; ++i) {
+                    const float w = std::floor(ws[size_t(i)] * shrink);
+                    tabs_[i] = {x, 29.0f, w, 18.0f};
+                    dspec::draw_pill(ui, tabs_[i], kNames[i], i == page_, on_tabs_ && i == page_, dspec::pal::kBlue);
+                    x += w + 5.0f;
+                }
+            } else {
+                float x = 20;
+                for (int i = 0; i < tab_count_; ++i) {
+                    const std::string tn = dspec::t(kNames[i]);
+                    tabs_[i] = {x, 25, ui.tab_width(tn), 17};
+                    ui.tab(x, 25, 17, tn, i == page_, on_tabs_ && i == page_);
+                    x += tabs_[i].w + 6;
+                }
             }
         }
         if (page_ == kMods && mod_.empty() && app.vfs() && app.vfs()->mods().empty())
-            ui.text(30, 150, "No mods are installed.", colors::kDim);
-        rows_.render(ui, sub ? gt3r::UiRect{20, 28, 600, 17 * 17 + 1} : gt3r::UiRect{20, 48, 600, 17 * 16 + 1}, !on_tabs_);
-        if (name_field_.active()) ui.text(24, 327, Ui::elide("Type its name, then Enter: " + name_field_.text + "_", 590), colors::kAccent);
-        else if (!message_.empty()) ui.text(24, 327, Ui::elide(message_, 590), message_bad_ ? colors::kBad : colors::kGood);
-        std::string hint = on_tabs_ ? std::string("{Left/Right}: page") : rows_.hint();
-        hint += (hint.empty() ? "" : "  ") + (sub ? std::string("{Triangle}: back to ") + kNames[page_] : std::string(on_tabs_ ? "" : "{L1} {R1}: page  ") + "{Triangle}: back");
-        ui.footer(hint);
-        if (job_ && (job_->stage() == InstallJob::Stage::Reading || job_->stage() == InstallJob::Stage::Installing)) work(ui, job_->stage() == InstallJob::Stage::Reading ? "Reading the archive" : "Installing", job_->progress());
-        if (dump_.running()) work(ui, "Saving the textures (" + std::to_string(dump_.saved()) + ")", dump_.progress(), "{Triangle}: stop");
+            ui.text(30, 150, dspec::t("No mods are installed."), gt7 ? dspec::pal::kDim : colors::kDim);
+        const gt3r::UiRect rows_area = gt7
+            ? (sub ? gt3r::UiRect{18, 30, 604, 17 * 17 + 1} : gt3r::UiRect{18, 54, 604, 17 * 15 + 1})
+            : (sub ? gt3r::UiRect{20, 28, 600, 17 * 17 + 1} : gt3r::UiRect{20, 48, 600, 17 * 16 + 1});
+        rows_.render(ui, rows_area, !on_tabs_);
+        if (name_field_.active()) ui.text(24, 327, Ui::elide(std::string(dspec::tr("Type its name, then Enter: ", "Ketik namanya, lalu Enter: ")) + name_field_.text + "_", 590), gt7 ? dspec::pal::kGold : colors::kAccent);
+        else if (!message_.empty()) ui.text(24, 327, Ui::elide(message_, 590), message_bad_ ? (gt7 ? dspec::pal::kBad : colors::kBad) : (gt7 ? dspec::pal::kGood : colors::kGood));
+        std::string hint = on_tabs_ ? std::string(dspec::tr("{Left/Right}: page", "{Left/Right}: tab")) : rows_.hint();
+        hint += (hint.empty() ? "" : "  ") + (sub ? std::string(dspec::tr("{Triangle}: back to ", "{Triangle}: kembali ke ")) + dspec::t(kNames[page_]) : std::string(on_tabs_ ? "" : dspec::tr("{L1} {R1}: page  ", "{L1} {R1}: tab  ")) + dspec::tr("{Triangle}: back", "{Triangle}: kembali"));
+        if (gt7) dspec::draw_footer_bar(ui, hint);
+        else ui.footer(hint);
+        if (job_ && (job_->stage() == InstallJob::Stage::Reading || job_->stage() == InstallJob::Stage::Installing)) work(ui, job_->stage() == InstallJob::Stage::Reading ? dspec::tr("Reading the archive", "Membaca arsip") : dspec::tr("Installing", "Memasang"), job_->progress());
+        if (dump_.running()) work(ui, std::string(dspec::tr("Saving the textures (", "Menyimpan tekstur (")) + std::to_string(dump_.saved()) + ")", dump_.progress(), dspec::tr("{Triangle}: stop", "{Triangle}: hentikan"));
         if (question_.open()) question_.render(ui);
     }
 
@@ -243,7 +271,7 @@ private:
         NativePage::Look l;
         const bool sub = sub_page();
         l.place = sub ? "settings/" + std::to_string(page_) : std::string("settings");
-        l.title = "Settings", l.tab = page_, l.side = "GT4 R-Spec " GT4R_VERSION;
+        l.title = "Settings", l.tab = page_, l.side = "GT4 D-Spec 7 " GT4R_VERSION;
         l.window = sub ? page_title_ : std::string(kNames[page_]);
         if (!sub) l.tabs.assign(std::begin(kNames), std::begin(kNames) + tab_count_);
         l.message = message_, l.bad = message_bad_;
@@ -300,11 +328,18 @@ private:
     void say(std::string text, bool bad = false) { message_ = std::move(text), message_bad_ = bad; }
 
     static void work(Ui& ui, const std::string& what, float done, const char* hint = nullptr) {
-        ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, 170});
-        ui.fill_round(170, 150, 300, 60, 6, colors::kPanel);
-        ui.text_center(162, what, colors::kText);
-        ui.bar(190, 182, 260, 6, done, colors::kAccent);
-        if (hint) ui.text_center(194, hint, colors::kDim);
+        ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, 175});
+        if (dspec::gt7_theme()) {
+            dspec::draw_card(ui, {170, 148, 300, 64}, true, dspec::pal::kBlue, 8.0f);
+            ui.text_center(161, what, dspec::pal::kText);
+            ui.bar(190, 182, 260, 6, done, dspec::pal::kBlue);
+            if (hint) ui.text_center(195, hint, dspec::pal::kDim);
+        } else {
+            ui.fill_round(170, 150, 300, 60, 6, colors::kPanel);
+            ui.text_center(162, what, colors::kText);
+            ui.bar(190, 182, 260, 6, done, colors::kAccent);
+            if (hint) ui.text_center(194, hint, colors::kDim);
+        }
     }
 
     void build(App& app) {
@@ -340,6 +375,8 @@ private:
     // --- Display ---
 
     void display(App& app) {
+        dspec::add_settings_rows(rows_, app);
+        rows_.heading("Display");
         App* a = &app;
         const settings::Video v = app.video();
         const auto set = [a](auto&& change) {
@@ -1168,7 +1205,7 @@ private:
     void about_rows() {
         const gt3r::SourceInfo& src = gt3r::build_info().source;
         rows_.heading("About");
-        rows_.info("Version", "GT4 R-Spec " GT4R_VERSION ", engine " GT3R_VERSION);
+        rows_.info("Version", "GT4 D-Spec 7 " GT4R_VERSION ", engine " GT3R_VERSION);
         rows_.info("Made by", src.made_by());
         auto page = [this](const char* label, const std::string& address) {
             rows_.action(label, address, "open the page", [url = "https://" + address] { open_web_page(url); });

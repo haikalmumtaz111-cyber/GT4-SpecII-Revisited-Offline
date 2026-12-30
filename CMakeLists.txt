@@ -142,12 +142,13 @@ add_library(gt3r_ui_fonts STATIC ${GT3R_UI_FONT_SRC})
 # The application icon (packaging/icon.png itself, so the window's icon and the packages' can never differ), embedded for
 # SDL_SetWindowIcon: a development build's bare binary has no bundle to take one from.
 set(GT4R_APP_ICON_PNG ${CMAKE_SOURCE_DIR}/packaging/icon.png)
+set(GT4R_HERO_BG_PNG ${CMAKE_SOURCE_DIR}/packaging/hero_gt7.png)
 set(GT4R_APP_ICON_SRC ${CMAKE_BINARY_DIR}/generated/app_icon_data.cpp)
 add_custom_command(OUTPUT ${GT4R_APP_ICON_SRC}
-  COMMAND ${CMAKE_COMMAND} -DOUT=${GT4R_APP_ICON_SRC} -DNAMESPACE=gt4r::icon_data -DNAMES=kAppIconPng
-          -DFILES=${GT4R_APP_ICON_PNG} -P ${GT3R_DIR}/cmake/EmbedFiles.cmake
-  DEPENDS ${GT4R_APP_ICON_PNG} ${GT3R_DIR}/cmake/EmbedFiles.cmake
-  COMMENT "Embedding the application icon"
+  COMMAND ${CMAKE_COMMAND} -DOUT=${GT4R_APP_ICON_SRC} -DNAMESPACE=gt4r::icon_data -DNAMES=kAppIconPng|kHeroBgPng
+          -DFILES=${GT4R_APP_ICON_PNG}|${GT4R_HERO_BG_PNG} -P ${GT3R_DIR}/cmake/EmbedFiles.cmake
+  DEPENDS ${GT4R_APP_ICON_PNG} ${GT4R_HERO_BG_PNG} ${GT3R_DIR}/cmake/EmbedFiles.cmake
+  COMMENT "Embedding the application icon and GT7 hero backdrop"
   VERBATIM)
 add_library(gt4r_app_icon STATIC ${GT4R_APP_ICON_SRC})
 # Its UI toolkit (src/app there is the GT3 game's executable; these files are the

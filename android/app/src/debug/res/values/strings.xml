@@ -1,4 +1,4 @@
 <resources>
-    <!-- Side-by-side Offline build name in the launcher and the Files app -->
-    <string name="app_name">GT4 R-Spec Offline</string>
+    <!-- Side-by-side build name in the launcher and the Files app -->
+    <string name="app_name">GT4 D-Spec 7</string>
 </resources>

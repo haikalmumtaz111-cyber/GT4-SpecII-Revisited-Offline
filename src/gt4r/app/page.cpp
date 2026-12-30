@@ -1,6 +1,7 @@
 #include "gt4r/app/page.h"
 
 #include "gt4r/app/app.h"
+#include "gt4r/app/dspec_ui.h"
 #include "gt4r/app/game_dialog.h"
 
 #include "platform/file_window.h"
@@ -18,16 +19,25 @@ using gt3r::UiRect;
 using Pointer = gt3r::PointerInput::Action;
 
 void page_header(App& app, gt3r::Ui& ui, std::string_view title, std::string_view hint, std::string_view back) {
+    dspec::sync(app);
+    if (dspec::gt7_theme()) {
+        dspec::draw_backdrop(app, ui, false);
+        dspec::draw_top_bar(app, ui, title, hint, true, back);
+        return;
+    }
     const UiRect& S = ui.safe();
     ui.fill(0, 0, ui.width(), 20, gt3r::colors::kPanel);
-    const UiRect b{S.x + 4, 2, std::max(app.touch_ui() ? 72.0f : 64.0f, ui.tab_width(back)), 16};
+    const std::string back_s = dspec::t(back);
+    const std::string title_s = dspec::t(title);
+    const std::string hint_s = dspec::t(hint);
+    const UiRect b{S.x + 4, 2, std::max(app.touch_ui() ? 72.0f : 64.0f, ui.tab_width(back_s)), 16};
     float mx = 0, my = 0;
-    ui.button(b, back, app.mouse_at(mx, my) && b.contains(mx, my), false);
+    ui.button(b, back_s, app.mouse_at(mx, my) && b.contains(mx, my), false);
     app.set_back_button(b);
     const float tx = b.right() + 10;
-    ui.text(tx, 6, title, gt3r::colors::kAccent);
-    const float room = S.right() - 8 - (tx + gt3r::Ui::text_width(title) + 16);
-    if (room > 16) ui.text_right(S.right() - 8, 6, gt3r::Ui::elide(hint, room), gt3r::colors::kDim);
+    ui.text(tx, 6, title_s, gt3r::colors::kAccent);
+    const float room = S.right() - 8 - (tx + gt3r::Ui::text_width(title_s) + 16);
+    if (room > 16) ui.text_right(S.right() - 8, 6, gt3r::Ui::elide(hint_s, room), gt3r::colors::kDim);
 }
 
 int ListScroll::keep(int selected, int count, int shown) {
@@ -264,27 +274,56 @@ void PageRows::render(Ui& ui, const UiRect& area, bool focused) {
     area_ = area;
     shown_ = std::max(1, int(area.h / kRow));
     places_.clear();
+    const bool gt7 = dspec::gt7_theme();
     const int count = int(rows.size());
     scroll.first = std::clamp(scroll.first, 0, std::max(0, count - shown_));
+    if (gt7) {
+        ui.fill_round(area.x - 4.0f, area.y - 3.0f, area.w + 4.0f, area.h + 4.0f, 7.0f, dspec::pal::kGlassSub);
+        ui.frame_round(area.x - 4.0f, area.y - 3.0f, area.w + 4.0f, area.h + 4.0f, 7.0f, 1.0f, dspec::pal::kBorder);
+    }
     for (int i = scroll.first; i < std::min(count, scroll.first + shown_); ++i) {
         const PageRow& r = rows[size_t(i)];
         const float y = area.y + float(i - scroll.first) * kRow;
+        const std::string lbl = dspec::t(r.label);
         if (r.kind == PageRow::Kind::Heading) {
-            ui.text(area.x + 2, y + 4, r.label, colors::kAccent);
+            if (gt7) {
+                ui.fill_round(area.x + 2.0f, y + 5.0f, 2.5f, 8.0f, 1.2f, dspec::pal::kBlue);
+                ui.text(area.x + 8.0f, y + 4.0f, lbl, dspec::pal::kBlue);
+                const float lx = area.x + 14.0f + Ui::text_width(lbl);
+                if (lx < area.right() - 12.0f) ui.fill(lx, y + 8.5f, area.right() - 10.0f - lx, 1.0f, dspec::pal::kBorder);
+            } else {
+                ui.text(area.x + 2, y + 4, lbl, colors::kAccent);
+            }
             continue;
         }
         const bool on = focused && i == selected;
         const UiRect box{area.x, y, area.w - 6, kRow - 2};
-        if (r.kind != PageRow::Kind::Info) ui.fill_round(box.x, box.y, box.w, box.h, 3, on ? colors::kHighlight : colors::kPanel);
-        const Color c = on || (r.kind == PageRow::Kind::Info && !r.value.empty()) ? colors::kText : colors::kDim;
+        if (r.kind != PageRow::Kind::Info) {
+            if (gt7) {
+                ui.fill_round(box.x, box.y, box.w, box.h, 4.0f, on ? dspec::pal::kGlassHi : gt3r::Color{20, 27, 44, 150});
+                if (on) {
+                    ui.frame_round(box.x, box.y, box.w, box.h, 4.0f, 1.1f, dspec::pal::kBorderHi);
+                    ui.fill_round(box.x + 1.5f, box.y + 2.5f, 2.2f, box.h - 5.0f, 1.0f, dspec::pal::kBlue);
+                } else {
+                    ui.frame_round(box.x, box.y, box.w, box.h, 4.0f, 0.75f, gt3r::Color{255, 255, 255, 16});
+                }
+            } else {
+                ui.fill_round(box.x, box.y, box.w, box.h, 3, on ? colors::kHighlight : colors::kPanel);
+            }
+        }
+        const Color c_text = gt7 ? dspec::pal::kText : colors::kText;
+        const Color c_dim = gt7 ? dspec::pal::kDim : colors::kDim;
+        const Color c_acc = gt7 ? dspec::pal::kGold : colors::kAccent;
+        const Color c_bad = gt7 ? dspec::pal::kBad : colors::kBad;
+        const Color c = on || (r.kind == PageRow::Kind::Info && !r.value.empty()) ? c_text : c_dim;
         Place p{box, {}, {}, {}, i};
         float right = box.right() - 8;
         if (r.kind == PageRow::Kind::Choice && r.enabled && on) {
-            ui.text_right(right, y + 3, ">", colors::kAccent);
+            ui.text_right(right, y + 3, ">", c_acc);
             p.forward = {right - 12, y, box.right() - right + 12, box.h};
             right -= 10;
         }
-        const float label_w = Ui::text_width(r.label);
+        const float label_w = Ui::text_width(lbl);
         float room = std::max(40.0f, right - box.x - 10 - label_w - 24);
         if (r.kind == PageRow::Kind::Slider) {
             const float w = 120;
@@ -292,16 +331,20 @@ void PageRows::render(Ui& ui, const UiRect& area, bool focused) {
             ui.slider(p.track.x, y + box.h / 2, w, r.fraction, on, r.enabled);
             right -= w + 12, room = std::max(40.0f, room - w - 12);
         }
-        const std::string value = Ui::elide(r.value, room);
-        ui.text_right(right, y + 3, value, r.bad ? colors::kBad : r.enabled ? c : colors::kDim);
+        const std::string val_t = dspec::t(r.value);
+        const std::string value = Ui::elide(val_t, room);
+        ui.text_right(right, y + 3, value, r.bad ? c_bad : r.enabled ? c : c_dim);
         float left = right - Ui::text_width(value);
         if (r.kind == PageRow::Kind::Choice && r.enabled && on) {
-            ui.text_right(left - 5, y + 3, "<", colors::kAccent);
+            ui.text_right(left - 5, y + 3, "<", c_acc);
             p.back = {left - 18, y, 18, box.h};
             left -= 16;
         }
-        ui.text(box.x + 10, y + 3, r.label, r.enabled ? c : colors::kDim);
-        if (!r.tag.empty()) ui.tag(std::max(box.x + 20 + label_w, left - 14 - Ui::text_width(r.tag) - 6), y + 3, r.tag, colors::kAccent);
+        ui.text(box.x + 10, y + 3, lbl, r.enabled ? c : c_dim);
+        if (!r.tag.empty()) {
+            const std::string tag_t = dspec::t(r.tag);
+            ui.tag(std::max(box.x + 20 + label_w, left - 14 - Ui::text_width(tag_t) - 6), y + 3, tag_t, c_acc);
+        }
         places_.push_back(p);
     }
     ui.scrollbar(area, float(count) * kRow, float(scroll.first) * kRow);
@@ -311,9 +354,9 @@ std::string PageRows::hint() const {
     if (selected < 0 || selected >= int(rows.size())) return {};
     const PageRow& r = rows[size_t(selected)];
     std::string out;
-    if (r.change) out = r.slide ? "{Left/Right}: adjust" : "{Left/Right}: change";
-    if (r.press && !r.press_hint.empty()) out += (out.empty() ? "" : "  ") + ("{Cross}: " + r.press_hint);
-    if (r.other && !r.other_hint.empty()) out += (out.empty() ? "" : "  ") + ("{Square}: " + r.other_hint);
+    if (r.change) out = r.slide ? dspec::tr("{Left/Right}: adjust", "{Left/Right}: geser") : dspec::tr("{Left/Right}: change", "{Left/Right}: ubah");
+    if (r.press && !r.press_hint.empty()) out += (out.empty() ? "" : "  ") + ("{Cross}: " + dspec::t(r.press_hint));
+    if (r.other && !r.other_hint.empty()) out += (out.empty() ? "" : "  ") + ("{Square}: " + dspec::t(r.other_hint));
     return out;
 }
 
@@ -348,10 +391,12 @@ void PageQuestion::update(App& app, double dt) {
     if (!open_) return;
     if (!started_) { // (what was pressed to get here is not an answer)
         started_ = true;
-        menu::DialogText t;
-        t.title = q_.title, t.yes = q_.yes, t.no = q_.no, t.other = q_.other, t.yes_first = q_.yes_first, t.warning = q_.warning;
-        for (const std::string& line : q_.lines) t.message += (t.message.empty() ? "" : "\n") + line;
-        dialog_ = GameDialog::open(app, t);
+        if (!dspec::gt7_theme()) {
+            menu::DialogText t;
+            t.title = q_.title, t.yes = q_.yes, t.no = q_.no, t.other = q_.other, t.yes_first = q_.yes_first, t.warning = q_.warning;
+            for (const std::string& line : q_.lines) t.message += (t.message.empty() ? "" : "\n") + line;
+            dialog_ = GameDialog::open(app, t);
+        }
         return;
     }
     if (dialog_) {
@@ -393,20 +438,28 @@ int PageQuestion::own_update(App& app) {
 }
 
 void PageQuestion::own_render(Ui& ui) {
+    const bool gt7 = dspec::gt7_theme();
     const float w = std::min(ui.width() - 16, 380.0f);
     std::vector<std::string> lines;
     for (const std::string& line : q_.lines)
         for (std::string& part : Ui::wrap(line, w - 32)) lines.push_back(std::move(part));
-    const float h = 70 + 12 * float(lines.size()), x = (ui.width() - w) / 2, y = (ui.height() - h) / 2;
-    ui.fill_round(x, y, w, h, 6, colors::kPanel);
-    ui.frame_round(x, y, w, h, 6, 1, colors::kOutline);
-    ui.text(x + 16, y + 14, Ui::clip(q_.title, w - 32), q_.warning ? colors::kBad : colors::kAccent);
-    for (size_t i = 0; i < lines.size(); ++i) ui.text(x + 16, y + 32 + 12 * float(i), lines[i], colors::kText);
+    const float h = 72 + 12 * float(lines.size()), x = (ui.width() - w) / 2, y = (ui.height() - h) / 2;
+    if (gt7) {
+        dspec::draw_card(ui, {x, y, w, h}, true, q_.warning ? dspec::pal::kRed : dspec::pal::kBlue, 8.0f);
+        ui.text(x + 16, y + 14, Ui::clip(dspec::t(q_.title), w - 32), q_.warning ? dspec::pal::kBad : dspec::pal::kText);
+    } else {
+        ui.fill_round(x, y, w, h, 6, colors::kPanel);
+        ui.frame_round(x, y, w, h, 6, 1, colors::kOutline);
+        ui.text(x + 16, y + 14, Ui::clip(q_.title, w - 32), q_.warning ? colors::kBad : colors::kAccent);
+    }
+    for (size_t i = 0; i < lines.size(); ++i) ui.text(x + 16, y + 32 + 12 * float(i), lines[i], gt7 ? dspec::pal::kDim : colors::kText);
     const std::vector<int> all = answers();
     const float bw = std::min(110.0f, (w - 32 - 16) / 3);
     for (size_t i = 0; i < all.size(); ++i) {
         buttons_[i] = {x + w - 16 - bw - float(all.size() - 1 - i) * (bw + 8), y + h - 28, bw, 18};
-        ui.button(buttons_[i], all[i] == menu::DialogPage::kYes ? q_.yes : all[i] == menu::DialogPage::kNo ? q_.no : q_.other, focus_ == all[i], false);
+        const std::string bl = dspec::t(all[i] == menu::DialogPage::kYes ? q_.yes : all[i] == menu::DialogPage::kNo ? q_.no : q_.other);
+        if (gt7) dspec::draw_pill(ui, buttons_[i], bl, all[i] == menu::DialogPage::kYes, focus_ == all[i], all[i] == menu::DialogPage::kYes ? dspec::pal::kBlue : dspec::pal::kRed);
+        else ui.button(buttons_[i], bl, focus_ == all[i], false);
     }
 }
 

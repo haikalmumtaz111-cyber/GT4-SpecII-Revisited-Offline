@@ -13,7 +13,7 @@
 
 namespace gt4r {
 
-inline constexpr const char* kAppName = "GT4 R-Spec Offline";
+inline constexpr const char* kAppName = "GT4 D-Spec 7";
 inline constexpr const char* kAppId = "org.gt4revisited.gt4r.specii.offline";
 
 // Once, first thing at start (before the log file opens).

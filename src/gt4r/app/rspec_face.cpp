@@ -1,6 +1,7 @@
 #include "gt4r/app/rspec_face.h"
 
 #include "gt4r/app/car_picker.h"
+#include "gt4r/app/dspec_ui.h"
 #include "gt4r/app/game_area.h"
 #include "gt4r/app/sixtieths.h"
 #include "gt4r/audio/app_sound.h"
@@ -55,6 +56,8 @@ std::string plain_prompts(std::string text) {
 // ---- the runtime ----
 
 bool RspecFace::wanted(App& app) {
+    dspec::sync(app);
+    if (dspec::gt7_theme()) return false;
     const char* e = std::getenv("GT4R_RSPEC_PAGES");
     return !(e && *e == '0') && app.disc() && app.disc()->info().specii && app.vfs() && failed_disc != app.disc();
 }
