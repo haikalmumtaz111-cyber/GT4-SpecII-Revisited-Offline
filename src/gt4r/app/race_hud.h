@@ -47,14 +47,14 @@ struct HudState {
     std::array<u8, 3> sector_state{0, 0, 0};  // 0 none, 1 yellow, 2 green PB, 3 purple overall best
     bool player_fastest_lap = false;
     u8 player_tire_kind = 0xFF;
-    std::array<Dot, 3> sector_dots{};         // world (x, z) of S1 (S/F), S2, S3 boundaries for map badges
-    bool sector_dots_valid = false;
     int lap = 1, laps = 0;            // the lap being driven; the race's laps (0: no count)
     bool no_lap = false;              // no lap count at all
     s64 lap_ms = -1, best_ms = -1, last_ms = -1;
     struct Dot {
         float x = 0, z = 0;
     };
+    std::array<Dot, 3> sector_dots{}; // world (x, z) of S1 (S/F), S2, S3 boundaries for map badges
+    bool sector_dots_valid = false;
     std::vector<Dot> cars;            // every car's place on the course; the first is the player's
     std::vector<int> letters;         // a network race: each car's letter (0 "A" .. 5 "F", its entry), in place of the dots
     double time = 0;                  // seconds since the race began, for the pulsing marker
