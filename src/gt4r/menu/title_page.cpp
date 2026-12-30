@@ -72,11 +72,12 @@ void list_row(LiveWidget& page, const char* name, const char* beside, bool after
 void write_subtitle(LiveWidget& page, Runtime& rt) {
     const std::shared_ptr<LiveWidget> place = page.child("SpecII");
     if (!place || !place->child("bg")) return;
-    // Its letters dark as the logo's, over a soft light made of the same letters around them.
+    // Its letters dark as the logo's (flipped to luminous white by PageDrawer when GT7 Dark backdrop is active),
+    // over a soft glow made of the same letters around them.
     const auto letters = [&](const std::string& name, float dx, float dy, const char* color, const char* opacity) {
         const std::string text = "TextFace { name string {\"" + name + "\"} geometry rectangle {" + std::to_string(-60 + dx) + " " + std::to_string(dy) +
-                                 " 324 31} skew vector {-16 0} font string {\"hb_24\"} scale_x digit {1.6} scale_y digit {1.3} align digit {1} text_color RGBA {" +
-                                 color + " 255} opacity digit {" + opacity + "} text string {\"R-Spec\"} }";
+                                 " 324 31} skew vector {-16 0} font string {\"hb_24\"} scale_x digit {1.55} scale_y digit {1.25} align digit {1} text_color RGBA {" +
+                                 color + " 255} opacity digit {" + opacity + "} text string {\"D-Spec 7\"} }";
         place->append(LiveWidget::build(parse_layout(std::string_view(text)), nullptr, &rt));
     };
     place->remove(place->child("bg"));

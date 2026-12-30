@@ -75,7 +75,7 @@ public:
 
     bool menu_input_any_device() const override { return true; } // (a way to Settings whatever the controllers are set to)
     bool update_prompts() const override { return true; }      // (the update dialog at startup: app/updates.h)
-    bool follows_aspect() const override { return NativePage::on(); }
+    bool follows_aspect() const override { return NativePage::on() || (!developer_ && dspec::gt7_theme()); }
     bool holds_dynamic_resolution() const override { return NativePage::on(); }
 
     void update(App& app, double dt) override {
@@ -347,50 +347,39 @@ private:
         items_.push_back({"Back", "", "Back to the home screen.", 24});
     }
 
-    // ---- GT4 D-Spec 7: GT7 Dark Glass Title & Pavilion Hub ----
+    // ---- GT4 D-Spec 7: Minimalist GT7 Showcase & Dock Hub ----
+    static constexpr int kMoreToggleId = -100;
+
     static bool is_primary_action(int action) {
         return action == 7 || action == 26 || action == 32 || action == 33;
     }
-    static Color action_accent(int action) {
-        switch (action) {
-        case 7: return dspec::pal::kBlue;
-        case 26: return dspec::pal::kRed;
-        case 32: return dspec::pal::kGood;
-        case 33: return dspec::pal::kGold;
-        case 21: return dspec::pal::kRed;
-        case 20: return dspec::pal::kBlue;
-        case 8: return dspec::pal::kGood;
-        case 9: return dspec::pal::kGood;
-        case 30: case 28: return dspec::pal::kBlue;
-        case 27: case 22: case 25: case 23: return dspec::pal::kGold;
-        case 4: return dspec::pal::kBad;
-        default: return dspec::pal::kBlue;
-        }
+    static bool is_dock_action(int action) {
+        return action == 21 || action == 20 || action == 8 || action == 9 || action == 30;
     }
     static std::string action_tagline(const Item& it) {
         if (!it.note.empty()) {
-            if (it.action == 21) return it.note + (dspec::is_id() ? " terpasang" : " installed");
+            if (it.action == 21) return it.note + (dspec::is_id() ? " aktif" : " active");
             return dspec::t(it.note);
         }
         switch (it.action) {
-        case 21: return dspec::tr("Manage tracks, cars & HUD", "Kelola trek, mobil & HUD");
-        case 20: return dspec::tr("Theme, language, GPU & AI", "Tema, bahasa, GPU & AI");
-        case 8: return dspec::tr("Touch & gamepad layout", "Tata letak sentuh & stik");
-        case 9: return dspec::tr("Load & backup saves", "Muat & cadangkan save");
-        case 30: return dspec::tr("Build custom races", "Buat event balap sendiri");
-        case 28: return dspec::tr("LAN & online lobbies", "Lobi LAN & online");
-        case 27: return dspec::tr("Specs & performance", "Spek & performa mobil");
-        case 22: return dspec::tr("Credits, garage & tuning", "Kredit, garasi & tuning");
-        case 25: return dspec::tr("Switch or add ISO", "Ganti atau tambah ISO");
-        case 23: return dspec::tr("3D viewers & files", "Penampil 3D & file");
-        case 4: return dspec::tr("Close application", "Tutup aplikasi");
+        case 21: return dspec::tr("Tracks, cars & UI", "Trek, mobil & UI");
+        case 20: return dspec::tr("Display, audio & AI", "Layar, audio & AI");
+        case 8: return dspec::tr("Touch & gamepad", "Sentuh & stik");
+        case 9: return dspec::tr("Memory cards", "Data save");
+        case 30: return dspec::tr("Custom events", "Buat event");
+        case 28: return dspec::tr("LAN & online", "Lobi LAN & online");
+        case 27: return dspec::tr("Car specs", "Spek mobil");
+        case 22: return dspec::tr("Garage & credits", "Garasi & kredit");
+        case 25: return dspec::tr("Manage ISOs", "Kelola ISO");
+        case 23: return dspec::tr("3D viewers", "Penampil 3D");
+        case 4: return dspec::tr("Exit app", "Tutup aplikasi");
         default: return "";
         }
     }
     static std::string action_help(const Item& it, App& app) {
         if (!dspec::is_id()) return it.help;
         switch (it.action) {
-        case 7: return "Masuk ke Gran Turismo 4 Spec II dari awal (opening movie & menu GT Mode).";
+        case 7: return "Masuk ke Gran Turismo 4 Spec II dari awal (Title Screen, Arcade & GT Mode).";
         case 32: return "Lanjutkan balapan yang sebelumnya di-suspend.";
         case 26: return "Balapan cepat di sirkuit & mobil apa saja termasuk balap kustom, AI Grip & AI Pace.";
         case 30: return "Buat event balapan Gran Turismo sendiri (sirkuit, lawan, hadiah, & foto).";
@@ -398,7 +387,7 @@ private:
         case 9: return "Kelola data save game dan memory card PS2.";
         case 20: return "Atur gaya menu GT7, bahasa EN/ID, grafik Vulkan, audio, AI, dan folder save.";
         case 8: return "Atur tombol layar sentuh, gamepad, kemudi, dan getar.";
-        case 21: return "Pasang & aktifkan mod sirkuit, mobil, texture pack, serta Custom HUD (.zip).";
+        case 21: return "Pasang & aktifkan mod sirkuit, mobil, GT7 Dark UI, serta Custom HUD (.zip).";
         case 27: return "Lihat daftar semua mobil di disc lengkap dengan tenaga, torsi, & spek.";
         case 22: return "Ubah kredit, isi garasi, lisensi, dan progres pada save game.";
         case 25: return "Kelola daftar ISO disc GT4 dan ganti disc aktif.";
@@ -409,20 +398,33 @@ private:
         }
     }
 
-    void partition_gt7_items(std::vector<int>& primary, std::vector<int>& cards) const {
+    void partition_gt7_items(std::vector<int>& primary, std::vector<int>& dock, std::vector<int>& drawer) const {
         primary.clear();
-        cards.clear();
+        dock.clear();
+        drawer.clear();
+        // Keep dock in a deliberate everyday order: Mods, Settings, Controls, Save Data, Create Event
+        const int dock_order[] = {21, 20, 8, 9, 30};
         for (int i = 0; i < int(items_.size()); ++i) {
             if (is_primary_action(items_[size_t(i)].action)) primary.push_back(i);
-            else cards.push_back(i);
         }
+        for (int want : dock_order) {
+            for (int i = 0; i < int(items_.size()); ++i)
+                if (items_[size_t(i)].action == want) dock.push_back(i);
+        }
+        for (int i = 0; i < int(items_.size()); ++i) {
+            const int act = items_[size_t(i)].action;
+            if (!is_primary_action(act) && !is_dock_action(act)) drawer.push_back(i);
+        }
+        if (!drawer.empty()) dock.push_back(kMoreToggleId);
     }
 
     void update_gt7_hub(App& app, const MenuInput& m) {
         if (items_.empty()) return;
-        sel_ = std::clamp(sel_, 0, int(items_.size()) - 1);
+        std::vector<int> primary, dock, drawer;
+        partition_gt7_items(primary, dock, drawer);
+        if (sel_ != kMoreToggleId) sel_ = std::clamp(sel_, 0, int(items_.size()) - 1);
 
-        // Pointer / touch hits (pills, pavilion cards, and quick EN/ID language button)
+        // Pointer / touch input
         for (const gt3r::PointerInput::Action& a : app.pointer()) {
             if (a.kind != gt3r::PointerInput::Action::Kind::Hover && a.kind != gt3r::PointerInput::Action::Kind::Click) continue;
             if (a.kind == gt3r::PointerInput::Action::Kind::Click && lang_pill_.contains(a.x, a.y)) {
@@ -430,153 +432,205 @@ private:
                 return;
             }
             if (const gt3r::HitArea* h = hub_hits_.at(a.x, a.y)) {
+                if (h->id == kMoreToggleId) {
+                    if (a.kind == gt3r::PointerInput::Action::Kind::Click) {
+                        more_open_ = !more_open_;
+                        if (more_open_ && !drawer.empty()) sel_ = drawer[0];
+                        else sel_ = kMoreToggleId;
+                        return;
+                    }
+                    sel_ = kMoreToggleId;
+                    continue;
+                }
                 if (h->id >= 0 && h->id < int(items_.size())) {
                     sel_ = h->id;
                     if (a.kind == gt3r::PointerInput::Action::Kind::Click) {
+                        more_open_ = false;
                         open(app, items_[size_t(sel_)].action);
                         return;
                     }
                 }
+            } else if (more_open_ && a.kind == gt3r::PointerInput::Action::Kind::Click && !drawer_rect_.contains(a.x, a.y)) {
+                more_open_ = false;
+                if (!primary.empty()) sel_ = primary[0];
+                return;
             }
         }
 
-        // Smooth 2D D-pad navigation across Primary Pill row and 4-column Pavilion Grid
-        std::vector<int> primary, cards;
-        partition_gt7_items(primary, cards);
-        const int cols = 4;
-        const int dh = m.horizontal();
-        const int dv = m.vertical();
+        if (more_open_) {
+            if (m.pressed(PadButton::Triangle)) {
+                more_open_ = false;
+                sel_ = kMoreToggleId;
+                return;
+            }
+            const int cols = 3;
+            const auto dit = std::find(drawer.begin(), drawer.end(), sel_);
+            int di = dit != drawer.end() ? int(dit - drawer.begin()) : 0;
+            const int dh = m.horizontal(), dv = m.vertical();
+            if (!drawer.empty() && (dh != 0 || dv != 0)) {
+                if (dh != 0) di = std::clamp(di + dh, 0, int(drawer.size()) - 1);
+                if (dv != 0) di = std::clamp(di + dv * cols, 0, int(drawer.size()) - 1);
+                sel_ = drawer[size_t(di)];
+            }
+            if (m.pressed(PadButton::Cross) && sel_ >= 0 && sel_ < int(items_.size())) {
+                more_open_ = false;
+                open(app, items_[size_t(sel_)].action);
+            }
+            return;
+        }
+
+        const int dh = m.horizontal(), dv = m.vertical();
         if (dh != 0 || dv != 0) {
             const auto pit = std::find(primary.begin(), primary.end(), sel_);
+            const auto dit = std::find(dock.begin(), dock.end(), sel_);
             if (pit != primary.end()) {
                 const int pi = int(pit - primary.begin());
-                if (dh != 0 && !primary.empty()) {
-                    sel_ = primary[size_t(std::clamp(pi + dh, 0, int(primary.size()) - 1))];
-                } else if (dv > 0 && !cards.empty()) {
-                    const int target_col = std::clamp(pi, 0, std::min(cols - 1, int(cards.size()) - 1));
-                    sel_ = cards[size_t(target_col)];
-                }
-            } else {
-                const auto cit = std::find(cards.begin(), cards.end(), sel_);
-                if (cit != cards.end()) {
-                    const int ci = int(cit - cards.begin());
-                    const int r = ci / cols, c = ci % cols;
-                    if (dh != 0) {
-                        const int next = std::clamp(ci + dh, 0, int(cards.size()) - 1);
-                        sel_ = cards[size_t(next)];
-                    } else if (dv < 0) {
-                        if (r == 0 && !primary.empty()) {
-                            sel_ = primary[size_t(std::clamp(c, 0, int(primary.size()) - 1))];
-                        } else if (r > 0) {
-                            sel_ = cards[size_t((r - 1) * cols + c)];
-                        }
-                    } else if (dv > 0) {
-                        const int next = (r + 1) * cols + c;
-                        if (next < int(cards.size())) sel_ = cards[size_t(next)];
-                        else if ((r + 1) * cols < int(cards.size())) sel_ = cards.back();
-                    }
-                }
+                if (dh != 0 && !primary.empty()) sel_ = primary[size_t(std::clamp(pi + dh, 0, int(primary.size()) - 1))];
+                else if (dv > 0 && !dock.empty()) sel_ = dock[size_t(std::clamp(pi, 0, int(dock.size()) - 1))];
+            } else if (dit != dock.end()) {
+                const int di = int(dit - dock.begin());
+                if (dh != 0 && !dock.empty()) sel_ = dock[size_t(std::clamp(di + dh, 0, int(dock.size()) - 1))];
+                else if (dv < 0 && !primary.empty()) sel_ = primary[size_t(std::clamp(di, 0, int(primary.size()) - 1))];
+            } else if (!primary.empty()) {
+                sel_ = primary[0];
             }
         }
-        if (m.pressed(PadButton::Cross)) open(app, items_[size_t(sel_)].action);
+        if (m.pressed(PadButton::Cross)) {
+            if (sel_ == kMoreToggleId) {
+                more_open_ = true;
+                if (!drawer.empty()) sel_ = drawer[0];
+            } else if (sel_ >= 0 && sel_ < int(items_.size())) {
+                open(app, items_[size_t(sel_)].action);
+            }
+        }
     }
 
     void render_gt7_hub(App& app, Ui& ui) {
         hub_hits_.clear();
+        drawer_rect_ = {};
         dspec::draw_backdrop(app, ui, true);
 
         const DiscInfo& d = app.disc()->info();
         const gt3r::UiRect& S = ui.safe();
         dspec::draw_top_bar(app, ui, "GT4 D-SPEC 7", d.description, false);
 
-        // Hero Brand Block (upper left, clean over studio car backdrop)
-        const float lx = S.x + 18.0f;
-        dspec::draw_icon(app, lx, 33.0f, 44.0f);
-        ui.text_big(lx + 54.0f, 36.0f, "GT4 D-SPEC 7", 2, dspec::pal::kText);
-        dspec::draw_grad_h(ui.renderer(), lx + 54.0f, 54.0f, 92.0f, 1.5f, dspec::pal::kBlue, dspec::pal::kRed);
-        const std::string sub = std::string("GT7 Dark Glass  •  ") + disc_line(d);
-        ui.text(lx + 54.0f, 60.0f, Ui::elide(sub, std::max(120.0f, S.w - 190.0f)), dspec::pal::kDim);
+        // Quiet, restrained upper-left brand mark — upper 60% of the viewport stays open for the GT3 hero cars!
+        const float lx = S.x + 22.0f;
+        ui.text_big(lx, 34.0f, "GT4 D-SPEC 7", 2, dspec::pal::kText);
+        ui.text(lx, 54.0f, Ui::elide(disc_line(d), std::max(140.0f, S.w * 0.45f)), gt3r::Color{175, 184, 200, 215});
 
-        // Quick Language Switch Pill (top right under header)
-        const std::string lang_lbl = dspec::is_id() ? "ID | Bahasa" : "EN | English";
-        const float lw = Ui::text_width(lang_lbl) + 20.0f;
-        lang_pill_ = {S.right() - 18.0f - lw, 38.0f, lw, 18.0f};
+        // Subtle monochrome EN / ID switch pill (top-right)
+        const std::string lang_lbl = dspec::is_id() ? "ID" : "EN";
+        const float lw = Ui::text_width(lang_lbl) + 22.0f;
+        lang_pill_ = {S.right() - 22.0f - lw, 34.0f, lw, 17.0f};
         float mx = 0, my = 0;
         const bool lhov = app.mouse_at(mx, my) && lang_pill_.contains(mx, my);
         dspec::draw_pill(ui, lang_pill_, lang_lbl, false, lhov, dspec::pal::kBlue);
 
-        std::vector<int> primary, cards;
-        partition_gt7_items(primary, cards);
+        std::vector<int> primary, dock, drawer;
+        partition_gt7_items(primary, dock, drawer);
 
-        // Primary Oval Pill Row (GT7 Title Screen style)
-        const float area_w = S.w - 36.0f;
+        // Centered GT7 Primary Capsule Row (lower-middle, clear of car focal area)
+        const float max_row_w = std::min(S.w - 44.0f, 560.0f);
         if (!primary.empty()) {
-            const float gap = 10.0f;
+            const float gap = 12.0f;
             const int pn = int(primary.size());
-            const float pw = std::min(168.0f, (area_w - gap * float(pn - 1)) / float(pn));
-            float px = lx;
-            const float py = 90.0f;
+            const float pw = std::min(156.0f, (max_row_w - gap * float(pn - 1)) / float(pn));
+            const float total_w = pw * float(pn) + gap * float(pn - 1);
+            float px = S.x + (S.w - total_w) * 0.5f;
+            const float py = 216.0f;
             for (int idx : primary) {
                 const Item& it = items_[size_t(idx)];
-                const bool on = idx == sel_;
+                const bool on = !more_open_ && idx == sel_;
                 const gt3r::UiRect r{px, py, pw, 26.0f};
                 std::string lbl = it.action == 7 ? std::string(dspec::tr("PLAY GT4", "MAIN GT4")) : dspec::t(it.label);
-                dspec::draw_pill(ui, r, lbl, true, on, action_accent(it.action));
+                dspec::draw_pill(ui, r, lbl, true, on, dspec::pal::kBlue);
                 hub_hits_.add(r, idx);
                 px += pw + gap;
             }
         }
 
-        // Pavilion Dark Glass Card Grid (4 columns x up to 3 rows)
-        if (!cards.empty()) {
-            const int cols = 4;
-            const float gap_x = 8.0f, gap_y = 7.0f;
-            const float cw = (area_w - gap_x * float(cols - 1)) / float(cols);
-            const int rows_n = (int(cards.size()) + cols - 1) / cols;
-            const float ch = rows_n >= 3 ? 46.0f : 56.0f;
-            const float gy = 130.0f;
-            for (int k = 0; k < int(cards.size()); ++k) {
-                const int idx = cards[size_t(k)];
-                const Item& it = items_[size_t(idx)];
-                const bool on = idx == sel_;
-                const int rr = k / cols, cc = k % cols;
-                const gt3r::UiRect r{lx + float(cc) * (cw + gap_x), gy + float(rr) * (ch + gap_y), cw, ch};
-                const Color acc = action_accent(it.action);
-                dspec::draw_card(ui, r, on, acc, 6.0f);
-                // Top-left colored indicator bar
-                ui.fill_round(r.x + 10.0f, r.y + 8.0f, 18.0f, 2.5f, 1.2f, acc);
-                ui.text(r.x + 10.0f, r.y + 15.0f, Ui::clip(dspec::t(it.label), r.w - 18.0f), on ? dspec::pal::kText : gt3r::Color{225, 232, 245, 255});
-                const std::string tag = action_tagline(it);
-                if (!tag.empty()) {
-                    ui.text(r.x + 10.0f, r.y + 29.0f, Ui::clip(tag, r.w - 18.0f), on ? dspec::pal::kGold : dspec::pal::kDim);
+        // Single Slim Horizontal GT7 Dock along the bottom (6 clean monochrome tiles, ZERO colored bars!)
+        const float dock_w = std::min(S.w - 44.0f, 680.0f);
+        const float dock_x = S.x + (S.w - dock_w) * 0.5f;
+        const float dock_y = 258.0f;
+        const float dock_h = 44.0f;
+        if (!dock.empty()) {
+            const float gap = 7.0f;
+            const int dn = int(dock.size());
+            const float cw = (dock_w - gap * float(dn - 1)) / float(dn);
+            for (int k = 0; k < dn; ++k) {
+                const int id = dock[size_t(k)];
+                const gt3r::UiRect r{dock_x + float(k) * (cw + gap), dock_y, cw, dock_h};
+                const bool on = (!more_open_ && id == sel_) || (more_open_ && id == kMoreToggleId);
+                dspec::draw_card(ui, r, on, dspec::pal::kBlue, 6.0f);
+                if (id == kMoreToggleId) {
+                    const std::string lbl = more_open_ ? dspec::tr("Close", "Tutup") : dspec::tr("More...", "Lainnya...");
+                    const std::string tag = std::to_string(drawer.size()) + (dspec::is_id() ? " alat" : " tools");
+                    ui.text(r.x + 10.0f, r.y + 11.0f, Ui::clip(lbl, r.w - 16.0f), on ? dspec::pal::kText : gt3r::Color{225, 232, 244, 245});
+                    ui.text(r.x + 10.0f, r.y + 26.0f, Ui::clip(tag, r.w - 16.0f), dspec::pal::kDim);
+                } else {
+                    const Item& it = items_[size_t(id)];
+                    ui.text(r.x + 10.0f, r.y + 11.0f, Ui::clip(dspec::t(it.label), r.w - 16.0f), on ? dspec::pal::kText : gt3r::Color{225, 232, 244, 245});
+                    const std::string tag = action_tagline(it);
+                    if (!tag.empty()) ui.text(r.x + 10.0f, r.y + 26.0f, Ui::clip(tag, r.w - 16.0f), dspec::pal::kDim);
                 }
+                hub_hits_.add(r, id);
+            }
+        }
+
+        // Clean 1-line context caption beneath the dock (no heavy bordered box!)
+        const std::string err = !error_.empty() ? error_ : !app.last_error().empty() ? app.last_error() : d.problem;
+        if (!err.empty()) {
+            ui.text_center_in(dock_x, dock_w, 316.0f, Ui::elide(err, dock_w), dspec::pal::kBad);
+        } else if (sel_ == kMoreToggleId) {
+            ui.text_center_in(dock_x, dock_w, 316.0f,
+                              dspec::tr("Online Battle, Car Database, Save Editor, Disc Library, Developer Tools & Quit.",
+                                        "Balap Online, Database Mobil, Editor Save, Daftar Disc, Alat Pengembang & Keluar."),
+                              gt3r::Color{175, 185, 202, 225});
+        } else if (sel_ >= 0 && sel_ < int(items_.size())) {
+            ui.text_center_in(dock_x, dock_w, 316.0f, Ui::elide(action_help(items_[size_t(sel_)], app), dock_w), gt3r::Color{175, 185, 202, 225});
+        }
+
+        // Floating Monochrome Tools Drawer (only when "More..." is tapped!)
+        if (more_open_ && !drawer.empty()) {
+            ui.fill(0, 22.0f, ui.width(), ui.height() - 39.0f, gt3r::Color{4, 6, 11, 150});
+            const int cols = 3;
+            const int rows_n = (int(drawer.size()) + cols - 1) / cols;
+            const float dw = std::min(S.w - 64.0f, 480.0f);
+            const float pad = 12.0f, gx = 8.0f, gy = 8.0f, ch = 46.0f;
+            const float dh = 28.0f + float(rows_n) * ch + float(rows_n - 1) * gy + pad * 2.0f;
+            const float dx = S.x + (S.w - dw) * 0.5f;
+            const float dy = std::max(38.0f, dock_y - dh - 10.0f);
+            drawer_rect_ = {dx, dy, dw, dh};
+
+            ui.fill_round(dx, dy, dw, dh, 8.0f, gt3r::Color{10, 13, 20, 242});
+            ui.frame_round(dx, dy, dw, dh, 8.0f, 1.0f, gt3r::Color{255, 255, 255, 78});
+            ui.text(dx + pad, dy + 10.0f, dspec::tr("TOOLS & UTILITIES", "ALAT & UTILITAS"), gt3r::Color{180, 190, 208, 225});
+            ui.text_right(dx + dw - pad, dy + 10.0f, dspec::tr("{Triangle} or tap outside to close", "{Triangle} atau ketuk luar untuk tutup"), dspec::pal::kDim);
+
+            const float cw = (dw - pad * 2.0f - gx * float(cols - 1)) / float(cols);
+            for (int k = 0; k < int(drawer.size()); ++k) {
+                const int idx = drawer[size_t(k)];
+                const Item& it = items_[size_t(idx)];
+                const int rr = k / cols, cc = k % cols;
+                const gt3r::UiRect r{dx + pad + float(cc) * (cw + gx), dy + 28.0f + float(rr) * (ch + gy), cw, ch};
+                const bool on = idx == sel_;
+                dspec::draw_card(ui, r, on, dspec::pal::kBlue, 5.0f);
+                ui.text(r.x + 10.0f, r.y + 11.0f, Ui::clip(dspec::t(it.label), r.w - 16.0f), on ? dspec::pal::kText : gt3r::Color{225, 232, 244, 245});
+                const std::string tag = action_tagline(it);
+                if (!tag.empty()) ui.text(r.x + 10.0f, r.y + 26.0f, Ui::clip(tag, r.w - 16.0f), dspec::pal::kDim);
                 hub_hits_.add(r, idx);
             }
         }
 
-        // Bottom Context Help / Warning Glass Bar
-        const gt3r::UiRect info_r{lx, 300.0f, area_w, 34.0f};
-        ui.fill_round(info_r.x, info_r.y, info_r.w, info_r.h, 6.0f, dspec::pal::kGlassSub);
-        ui.frame_round(info_r.x, info_r.y, info_r.w, info_r.h, 6.0f, 0.8f, dspec::pal::kBorder);
-        const std::string err = !error_.empty() ? error_ : !app.last_error().empty() ? app.last_error() : d.problem;
-        if (!err.empty()) {
-            ui.text(info_r.x + 10.0f, info_r.y + 7.0f, Ui::elide(err, info_r.w - 20.0f), dspec::pal::kBad);
-            if (!items_.empty()) {
-                const std::string h = action_help(items_[size_t(std::clamp(sel_, 0, int(items_.size()) - 1))], app);
-                ui.text(info_r.x + 10.0f, info_r.y + 20.0f, Ui::elide(h, info_r.w - 20.0f), dspec::pal::kDim);
-            }
-        } else if (!items_.empty()) {
-            const Item& cur = items_[size_t(std::clamp(sel_, 0, int(items_.size()) - 1))];
-            const auto lines = Ui::wrap(action_help(cur, app), info_r.w - 20.0f);
-            for (size_t li = 0; li < lines.size() && li < 2; ++li) {
-                ui.text(info_r.x + 10.0f, info_r.y + 6.0f + float(li) * 12.0f, lines[li], li == 0 ? dspec::pal::kText : dspec::pal::kDim);
-            }
-        }
-
-        dspec::draw_footer_bar(ui, dspec::tr("{Arrows}: select  {Cross}: open  •  Tap any tile", "{Arrows}: pilih  {Cross}: buka  •  Ketuk kartu mana saja"));
+        dspec::draw_footer_bar(ui, more_open_
+            ? dspec::tr("{Arrows}: select  {Cross}: open  {Triangle}: close", "{Arrows}: pilih  {Cross}: buka  {Triangle}: tutup")
+            : dspec::tr("{Arrows}: select  {Cross}: open  •  Tap any pill or tile", "{Arrows}: pilih  {Cross}: buka  •  Ketuk tombol atau kartu"));
     }
 
     bool developer_ = false;
+    bool more_open_ = false;
     std::vector<Item> items_;
     const Disc* disc_ = nullptr;
     std::string suspend_stamp_;
@@ -584,6 +638,7 @@ private:
     RowPointer mouse_;
     gt3r::HitList hub_hits_;
     gt3r::UiRect lang_pill_{};
+    gt3r::UiRect drawer_rect_{};
     NativePage native_;
     PageRows rows_; // (Developer tools on the game's page)
     int sel_ = 0;

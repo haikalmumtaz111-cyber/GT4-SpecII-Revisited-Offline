@@ -68,6 +68,8 @@ private:
     std::optional<double> film_time_;
     // The still for a movie from course.ipic while its first picture is decoded (nullptr: none).
     SDL_Texture* still(const std::string& name);
+    // Optional HD PNG mod override (files/mpeg/<root>/<name>.png) for GT7-style menu backdrops.
+    SDL_Texture* override_still(const std::string& name, int& out_w, int& out_h);
 
     SDL_Renderer* r_;
     gt3r::Vfs& vfs_;
@@ -79,6 +81,11 @@ private:
     Bytes stills_;
     std::map<std::string, std::pair<u32, u32>> still_at_; // name -> offset, size
     std::map<std::string, SDL_Texture*> still_textures_;
+    struct OverrideTex {
+        SDL_Texture* tex = nullptr;
+        int w = 0, h = 0;
+    };
+    std::map<std::string, OverrideTex> override_textures_;
 };
 
 } // namespace gt4r

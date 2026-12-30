@@ -6,7 +6,9 @@
 
 #include "gt4r/app/picture_shape.h"
 #include "gt4r/app/app.h"
+#include "gt4r/app/dspec_ui.h"
 #include "formats/pcsx2_textures.h"
+#include "formats/texture_pack.h"
 #include "gt4r/app/kanji_cells.h"
 #include "gt4r/app/menu_image_key.h"
 #include "gt4r/app/mod_car_pictures.h"
@@ -966,7 +968,46 @@ private:
             x = at.x + tip.scroll.x(), y = at.y + tip.scroll.y();
             tip_clip = menu::cut(clip, bounds(at));
         }
-        const Rgba base = w.color("text_color").value_or(Rgba{212, 212, 212, 255}); // the text style's default
+        Rgba base = w.color("text_color").value_or(Rgba{212, 212, 212, 255}); // the text style's default
+        const LiveWidget* live_w = id ? static_cast<const LiveWidget*>(id) : nullptr;
+        const bool gt7_dark = dspec::gt7_theme();
+        const bool dark_worldmap = gt7_dark && project_ && project_->name() == "gtmode" && page_ == "TopRoot" &&
+                                   gt3r::texture_pack::current_pack() && gt3r::texture_pack::current_pack()->contains(0x62bb6c807b3a4af4ULL);
+        const bool dark_title = gt7_dark && project_ && project_->name() == "arcade" && page_ == "TopRoot" &&
+                                vfs_ && vfs_->exists("mpeg/main/start_game.png");
+        const bool dark_category = gt7_dark && project_ && project_->name() == "arcade" && page_ == "CategoryRoot" &&
+                                   gt3r::texture_pack::current_pack() && gt3r::texture_pack::current_pack()->contains(0x87fed204730b62b0ULL);
+
+        bool draw_map_pill = false;
+        bool force_dark_shadow = false;
+        if (dark_title && live_w && live_w->parent_widget() && live_w->parent_widget()->name == "SpecII") {
+            if (live_w->name == "bg") {
+                base = Rgba{240, 244, 252, 255};
+                force_dark_shadow = true;
+            } else if (live_w->name.rfind("glow", 0) == 0) {
+                base = Rgba{0, 0, 0, 255};
+            }
+        } else if (dark_category && live_w) {
+            const bool is_center_title = live_w->name == "GameName" ||
+                                         (live_w->name == "label" && live_w->parent_widget() && live_w->parent_widget()->name == "Title");
+            if (is_center_title) {
+                base = Rgba{244, 247, 252, 245};
+                force_dark_shadow = true;
+            }
+        } else if (dark_worldmap && live_w && std::max({base.r, base.g, base.b}) < 145) {
+            bool in_notice = false, in_date = false, in_space = false;
+            for (const LiveWidget* up = live_w; up; up = up->parent_widget()) {
+                if (up->name == "NoticeBase") in_notice = true;
+                if (up->name == "DateUS" || up->name == "DateJP") in_date = true;
+                if (up->name == "space") in_space = true;
+            }
+            if (in_notice || in_date || in_space) {
+                base = Rgba{242, 246, 252, 255};
+                force_dark_shadow = !in_date;
+                draw_map_pill = in_space && !in_notice && !in_date && (live_w->name == "label" || live_w->name == "label2");
+            }
+        }
+
         st.color = {base.r, base.g, base.b, base.a};
         if (spread) st.justify_width = at.w;
         const menu::TextLayout lay = menu::layout_menu_text(s, st, x, y);
@@ -1024,9 +1065,15 @@ private:
             send();
         };
         if (tip_clip) set_clip(*tip_clip);
+        if (draw_map_pill && lay.width > 1.0f && lay.height > 1.0f) {
+            fill({lay.x - 5.0f, lay.y - 1.5f, lay.width + 10.0f, lay.height + 3.0f}, {Rgba{7, 10, 16, 172}}, opacity, false, 4.0f);
+        }
         if (const float shadow = w.number("shadow"); shadow > 0) {
             const Rgba sc = w.color("shadow_color").value_or(Rgba{0, 0, 0, 255});
             pass(&sc, shadow, shadow);
+        } else if (force_dark_shadow) {
+            const Rgba sc{0, 0, 0, 220};
+            pass(&sc, 1.2f, 1.2f);
         }
         pass(nullptr, 0, 0);
         if (typing) {
@@ -1068,10 +1115,16 @@ private:
         Rect at = parent;
         if (const std::optional<Rect> g = w.rect("geometry")) at = {parent.x + g->x, parent.y + g->y, g->w, g->h};
         const Rect base_at = at;
-        // GT Mode's map notices use the same yellow callout treatment as the original game.
-        // The Spec II layout sets NoticeBase to 10% opacity, which makes the background
-        // effectively disappear over the busy map. Keep the notice readable and tint its
-        // frame/nozzle to the game's yellow.
+        // GT Mode's map notices use the same yellow callout treatment as the original game
+        // (or sleek dark obsidian glass when GT7 Dark World Map mod is active).
+        const bool gt7_dark = dspec::gt7_theme();
+        const bool dark_worldmap = gt7_dark && project_ && project_->name() == "gtmode" && page_ == "TopRoot" &&
+                                   gt3r::texture_pack::current_pack() && gt3r::texture_pack::current_pack()->contains(0x62bb6c807b3a4af4ULL);
+        const bool dark_title = gt7_dark && project_ && project_->name() == "arcade" && page_ == "TopRoot" &&
+                                vfs_ && vfs_->exists("mpeg/main/start_game.png");
+        const bool dark_category = gt7_dark && project_ && project_->name() == "arcade" && page_ == "CategoryRoot" &&
+                                   gt3r::texture_pack::current_pack() && gt3r::texture_pack::current_pack()->contains(0x87fed204730b62b0ULL);
+
         bool map_notice = false;
         if (page_ == "TopRoot")
             for (const LiveWidget* up = &live; up; up = up->parent_widget())
@@ -1100,7 +1153,13 @@ private:
                   std::max(0.0f, parent.h - padding * 2)};
         }
         float widget_opacity = std::clamp(w.number("opacity", 1), 0.0f, 1.0f);
-        if (page_ == "TopRoot" && live.name == "NoticeBase") widget_opacity = 0.92f;
+        if (page_ == "TopRoot" && live.name == "NoticeBase") widget_opacity = dark_worldmap ? 0.96f : 0.92f;
+        if (dark_category && live.name == "mask_mesh") widget_opacity = 0.97f;
+        if (dark_category && live.name == "bg" && notice_parent &&
+            (notice_parent->name == "RealCircle" || notice_parent->name == "CityCircle" ||
+             notice_parent->name == "DirtCircle" || notice_parent->name == "RoadCircle")) {
+            widget_opacity = 0.92f;
+        }
         opacity *= widget_opacity;
         if (opacity <= 0) return;
         // A widget made larger (a move actor's, a list's chosen row) grows about its middle.
@@ -1123,8 +1182,28 @@ private:
         } restore{m_, outer};
         if (boxes) boxes->push_back({&live, menu::cut(clip, bounds(at)), live.weak_from_this()});
         std::vector<Rgba> colors = w.colors("color");
-        if (map_notice && (t == "FrameImageFace" || t == "ImageFace") && (live.name == "bg" || live.name == "nozzle"))
-            colors = {Rgba{255, 218, 72, 255}};
+        if (map_notice && (t == "FrameImageFace" || t == "ImageFace") && (live.name == "bg" || live.name == "nozzle")) {
+            colors = {dark_worldmap ? Rgba{14, 18, 28, 245} : Rgba{255, 218, 72, 255}};
+        }
+        // Dark Title Screen: replace milky-grey top veil (0,0,640,360 RGBA 182,182,182) with subtle cinematic dark vignette.
+        if (dark_title && t == "ColorFace" && live.name == "bg" && colors.size() == 4 &&
+            colors[0].r == 182 && colors[0].g == 182 && colors[0].b == 182) {
+            colors = {Rgba{5, 7, 12, 130}, Rgba{5, 7, 12, 130}, Rgba{5, 7, 12, 0}, Rgba{5, 7, 12, 0}};
+        }
+        // Dark GT Mode World Map: restyle DateUS/DateJP pill boxes to match obsidian GT7 header bar.
+        if (dark_worldmap && t == "ColorFace" && notice_parent && (notice_parent->name == "DateUS" || notice_parent->name == "DateJP")) {
+            if (live.name == "bg0") colors = {Rgba{22, 26, 36, 232}};
+            else if (live.name == "bg1") colors = {Rgba{42, 34, 18, 236}};
+        }
+        // Dark Arcade Single Race: lift dimmed quadrant arc colors cleanly over obsidian dial.
+        if (dark_category && t == "ImageFace" && live.name == "bg" && notice_parent &&
+            (notice_parent->name == "RealCircle" || notice_parent->name == "CityCircle" ||
+             notice_parent->name == "DirtCircle" || notice_parent->name == "RoadCircle") &&
+            colors.size() == 1) {
+            colors[0].r = u8(std::min(255, int(colors[0].r * 1.45f)));
+            colors[0].g = u8(std::min(255, int(colors[0].g * 1.45f)));
+            colors[0].b = u8(std::min(255, int(colors[0].b * 1.45f)));
+        }
         if (colored && w.has("alpha")) {
             if (colors.empty()) colors.push_back(Rgba{});
             for (Rgba& c : colors) c.a = u8(std::lround(own_alpha * 255));

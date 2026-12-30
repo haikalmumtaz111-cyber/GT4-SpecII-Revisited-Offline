@@ -399,56 +399,44 @@ void draw_backdrop(App& app, gt3r::Ui& ui, bool hero_mode) {
     }
 
     if (hero_mode) {
-        // Subtle GT7 title-screen cinematic dark vignette (keeps car studio rim lights glowing while UI stays razor-sharp)
-        draw_grad_v(r, 0, 0, W, H * 0.30f, gt3r::Color{4, 7, 14, 195}, gt3r::Color{4, 7, 14, 0});
-        draw_grad_v(r, 0, H * 0.44f, W, H * 0.56f, gt3r::Color{5, 8, 16, 15}, gt3r::Color{4, 6, 13, 240});
-        draw_grad_h(r, 0, 0, W * 0.48f, H, gt3r::Color{4, 8, 18, 170}, gt3r::Color{4, 8, 18, 0});
+        // Restrained GT7 cinema vignette: open hero photography across upper 60%, soft dark floor for bottom dock
+        draw_grad_v(r, 0, 0, W, H * 0.24f, gt3r::Color{5, 7, 12, 165}, gt3r::Color{5, 7, 12, 0});
+        draw_grad_v(r, 0, H * 0.56f, W, H * 0.44f, gt3r::Color{5, 7, 12, 0}, gt3r::Color{5, 7, 12, 232});
     } else {
-        // Deep obsidian frosted wash + subtle blue/red corner motorsport ambience
-        draw_grad_v(r, 0, 0, W, H, gt3r::Color{8, 12, 22, 182}, gt3r::Color{5, 8, 15, 228});
-        draw_grad_h(r, 0, 24, W * 0.42f, 2, pal::kBlue, gt3r::Color{48, 144, 255, 0});
-        draw_grad_h(r, W * 0.58f, 24, W * 0.42f, 2, gt3r::Color{228, 38, 58, 0}, pal::kRed);
+        // Deep neutral obsidian wash for Settings / Quick Race lists
+        draw_grad_v(r, 0, 0, W, H, gt3r::Color{8, 10, 16, 205}, gt3r::Color{5, 7, 12, 238});
     }
 }
 
-void draw_card(gt3r::Ui& ui, const gt3r::UiRect& r, bool focused, gt3r::Color accent, float radius) {
-    ui.fill_round(r.x, r.y, r.w, r.h, radius, focused ? pal::kGlassHi : pal::kGlass);
-    // Subtle top frosted glass sheen
-    if (r.w > radius * 2.0f + 4.0f) {
-        ui.fill(r.x + radius, r.y + 0.8f, r.w - radius * 2.0f, 1.0f, focused ? gt3r::Color{255, 255, 255, 72} : pal::kSpecLine);
-    }
+void draw_card(gt3r::Ui& ui, const gt3r::UiRect& r, bool focused, gt3r::Color /*accent*/, float radius) {
+    const gt3r::Color bg = focused ? gt3r::Color{24, 29, 40, 232} : gt3r::Color{10, 13, 20, 198};
+    ui.fill_round(r.x, r.y, r.w, r.h, radius, bg);
     if (focused) {
-        ui.frame_round(r.x, r.y, r.w, r.h, radius, 1.3f, pal::kBorderHi);
-        // Colored motorsport accent strip on left edge
-        const float ah = std::max(4.0f, r.h - 10.0f);
-        ui.fill_round(r.x + 2.5f, r.y + 5.0f, 2.5f, ah, 1.2f, accent);
+        ui.frame_round(r.x, r.y, r.w, r.h, radius, 1.35f, pal::kBorderHi);
     } else {
-        ui.frame_round(r.x, r.y, r.w, r.h, radius, 1.0f, pal::kBorder);
+        ui.frame_round(r.x, r.y, r.w, r.h, radius, 0.9f, pal::kBorder);
     }
 }
 
-void draw_pill(gt3r::Ui& ui, const gt3r::UiRect& r, std::string_view label, bool active, bool focused, gt3r::Color accent) {
+void draw_pill(gt3r::Ui& ui, const gt3r::UiRect& r, std::string_view label, bool active, bool focused, gt3r::Color /*accent*/) {
     const float rad = r.h * 0.5f;
-    gt3r::Color bg = pal::kGlass;
-    gt3r::Color border = pal::kBorder;
-    gt3r::Color fg = pal::kDim;
+    // Authentic GT7 monochrome glass pills: pure obsidian glass at rest, crisp white ring + bright fill when focused.
+    gt3r::Color bg = gt3r::Color{10, 13, 20, 188};
+    gt3r::Color border = gt3r::Color{255, 255, 255, 72};
+    gt3r::Color fg = gt3r::Color{215, 222, 234, 240};
 
-    if (active && focused) {
-        bg = accent;
+    if (focused) {
+        bg = active ? gt3r::Color{244, 247, 252, 242} : gt3r::Color{28, 34, 46, 232};
         border = pal::kBorderHi;
-        fg = gt3r::Color{255, 255, 255, 255};
+        fg = active ? gt3r::Color{10, 13, 20, 255} : gt3r::Color{255, 255, 255, 255};
     } else if (active) {
-        bg = gt3r::Color{accent.r, accent.g, accent.b, 210};
-        border = gt3r::Color{255, 255, 255, 165};
-        fg = gt3r::Color{255, 255, 255, 255};
-    } else if (focused) {
-        bg = pal::kGlassHi;
-        border = pal::kGold;
-        fg = pal::kText;
+        bg = gt3r::Color{16, 21, 32, 212};
+        border = gt3r::Color{255, 255, 255, 130};
+        fg = gt3r::Color{244, 247, 252, 250};
     }
 
     ui.fill_round(r.x, r.y, r.w, r.h, rad, bg);
-    ui.frame_round(r.x, r.y, r.w, r.h, rad, focused ? 1.4f : 1.0f, border);
+    ui.frame_round(r.x, r.y, r.w, r.h, rad, focused ? 1.4f : 0.95f, border);
     const std::string lbl = t(label);
     const float ty = r.y + (r.h - float(gt3r::Ui::kChar)) * 0.5f;
     ui.text_center_in(r.x, r.w, ty, gt3r::Ui::clip(lbl, std::max(12.0f, r.w - 14.0f)), fg);
@@ -470,37 +458,34 @@ std::string local_clock_hhmm() {
 void draw_top_bar(App& app, gt3r::Ui& ui, std::string_view title, std::string_view hint, bool with_back, std::string_view back_label) {
     const gt3r::UiRect& S = ui.safe();
     const float W = ui.width();
-    constexpr float kBarH = 24.0f;
+    constexpr float kBarH = 22.0f;
 
-    ui.fill(0, 0, W, kBarH, pal::kBarBg);
-    // Thin GT electric-blue -> crimson hairline at bottom of header bar
-    draw_grad_h(ui.renderer(), 0, kBarH - 1.0f, W * 0.5f, 1.0f, pal::kBlue, gt3r::Color{255, 255, 255, 45});
-    draw_grad_h(ui.renderer(), W * 0.5f, kBarH - 1.0f, W * 0.5f, 1.0f, gt3r::Color{255, 255, 255, 45}, pal::kRed);
+    ui.fill(0, 0, W, kBarH, gt3r::Color{7, 9, 15, 218});
+    ui.fill(0, kBarH - 1.0f, W, 1.0f, gt3r::Color{255, 255, 255, 30});
 
     float tx = S.x + 8.0f;
     if (with_back) {
         const std::string bl = t(back_label);
-        const float bw = std::max(app.touch_ui() ? 66.0f : 56.0f, gt3r::Ui::text_width(bl) + 20.0f);
-        const gt3r::UiRect b{S.x + 6.0f, 4.0f, bw, 16.0f};
+        const float bw = std::max(app.touch_ui() ? 64.0f : 54.0f, gt3r::Ui::text_width(bl) + 18.0f);
+        const gt3r::UiRect b{S.x + 6.0f, 3.0f, bw, 16.0f};
         float mx = 0, my = 0;
         const bool hov = app.mouse_at(mx, my) && b.contains(mx, my);
         draw_pill(ui, b, bl, false, hov, pal::kBlue);
         app.set_back_button(b);
         tx = b.right() + 10.0f;
     } else {
-        draw_icon(app, S.x + 7.0f, 3.0f, 18.0f);
-        tx = S.x + 30.0f;
+        draw_icon(app, S.x + 7.0f, 3.0f, 16.0f);
+        tx = S.x + 28.0f;
     }
 
     const std::string tl = t(title);
-    ui.text(tx, 8.0f, tl, pal::kText);
+    ui.text(tx, 7.0f, tl, pal::kText);
 
-    // Right status cluster: Clock pill + Mods count badge + optional hint/disc info
+    // Right status cluster: Clock + subtle monochrome Mods count + disc hint
     float right = S.right() - 8.0f;
     const std::string clk = local_clock_hhmm();
-    const float cw = gt3r::Ui::text_width(clk) + 12.0f;
-    ui.fill_round(right - cw, 5.0f, cw, 14.0f, 7.0f, gt3r::Color{255, 255, 255, 18});
-    ui.text_center_in(right - cw, cw, 8.0f, clk, pal::kText);
+    const float cw = gt3r::Ui::text_width(clk) + 10.0f;
+    ui.text_right(right, 7.0f, clk, gt3r::Color{215, 222, 234, 235});
     right -= cw + 6.0f;
 
     if (app.vfs() && !app.vfs()->mods().empty()) {
@@ -509,29 +494,29 @@ void draw_top_bar(App& app, gt3r::Ui& ui, std::string_view title, std::string_vi
             if (m.active()) ++active_mods;
         const std::string mb = std::to_string(active_mods) + (is_id() ? " MOD" : " MODS");
         const float mw = gt3r::Ui::text_width(mb) + 12.0f;
-        ui.fill_round(right - mw, 5.0f, mw, 14.0f, 7.0f, gt3r::Color{48, 144, 255, 45});
-        ui.frame_round(right - mw, 5.0f, mw, 14.0f, 7.0f, 0.8f, gt3r::Color{48, 144, 255, 130});
-        ui.text_center_in(right - mw, mw, 8.0f, mb, pal::kText);
+        ui.fill_round(right - mw, 4.0f, mw, 14.0f, 7.0f, gt3r::Color{255, 255, 255, 18});
+        ui.frame_round(right - mw, 4.0f, mw, 14.0f, 7.0f, 0.8f, gt3r::Color{255, 255, 255, 52});
+        ui.text_center_in(right - mw, mw, 7.0f, mb, pal::kText);
         right -= mw + 8.0f;
     }
 
     const float title_end = tx + gt3r::Ui::text_width(tl) + 14.0f;
     const float room = right - title_end;
     if (room > 24.0f && !hint.empty()) {
-        ui.text_right(right, 8.0f, gt3r::Ui::elide(t(hint), room), pal::kDim);
+        ui.text_right(right, 7.0f, gt3r::Ui::elide(t(hint), room), pal::kDim);
     }
 }
 
 void draw_footer_bar(gt3r::Ui& ui, std::string_view hint) {
     const float W = ui.width(), H = ui.height();
-    constexpr float kFootH = 18.0f;
-    ui.fill(0, H - kFootH, W, kFootH, gt3r::Color{6, 10, 18, 224});
-    ui.fill(0, H - kFootH, W, 1.0f, pal::kBorder);
+    constexpr float kFootH = 17.0f;
+    ui.fill(0, H - kFootH, W, kFootH, gt3r::Color{6, 8, 13, 218});
+    ui.fill(0, H - kFootH, W, 1.0f, gt3r::Color{255, 255, 255, 24});
     const gt3r::UiRect& S = ui.safe();
     if (!hint.empty()) {
         ui.text(S.x + 10.0f, H - kFootH + 5.0f, gt3r::Ui::elide(hint, std::max(60.0f, S.w - 130.0f)), pal::kDim);
     }
-    ui.text_right(S.right() - 10.0f, H - kFootH + 5.0f, "GT4 D-Spec 7", gt3r::Color{110, 135, 175, 200});
+    ui.text_right(S.right() - 10.0f, H - kFootH + 5.0f, "GT4 D-Spec 7", gt3r::Color{150, 160, 178, 185});
 }
 
 } // namespace dspec

@@ -3,10 +3,12 @@
 #include "gt4r/formats/movie_tracks.h"
 
 #include "base/log.h"
+#include "formats/png_reader.h"
 #include "video/ipu.h"
 #include "video/yuv.h"
 #include "vfs/vfs.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace gt4r {
@@ -15,9 +17,16 @@ MenuMovies::~MenuMovies() {
     stop_all();
     for (auto& [name, t] : still_textures_)
         if (t) SDL_DestroyTexture(t);
+    for (auto& [name, ov] : override_textures_)
+        if (ov.tex) SDL_DestroyTexture(ov.tex);
 }
 
-void MenuMovies::stop_all() { movies_.clear(); }
+void MenuMovies::stop_all() {
+    movies_.clear();
+    for (auto& [name, ov] : override_textures_)
+        if (ov.tex) SDL_DestroyTexture(ov.tex);
+    override_textures_.clear();
+}
 
 void MenuMovies::begin_frame() {
     for (auto& [face, m] : movies_) m->seen = false;
@@ -28,6 +37,38 @@ void MenuMovies::end_frame() {
     for (auto it = movies_.begin(); it != movies_.end();)
         if (!it->second->seen || it->second->face.expired()) it = movies_.erase(it);
         else ++it;
+}
+
+SDL_Texture* MenuMovies::override_still(const std::string& name, int& out_w, int& out_h) {
+    auto found = override_textures_.find(name);
+    if (found != override_textures_.end()) {
+        out_w = found->second.w;
+        out_h = found->second.h;
+        return found->second.tex;
+    }
+    OverrideTex& slot = override_textures_[name];
+    const std::string dir = root_.empty() ? "preview" : root_;
+    std::optional<Bytes> file = vfs_.read("mpeg/" + dir + "/" + name + ".png");
+    if (!file && dir != "main") file = vfs_.read("mpeg/main/" + name + ".png");
+    if (!file) return nullptr;
+    try {
+        const gt3r::PngImage png = gt3r::decode_png(*file, 4096);
+        if (png.width && png.height) {
+            slot.tex = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, int(png.width), int(png.height));
+            if (slot.tex) {
+                SDL_UpdateTexture(slot.tex, nullptr, png.rgba.data(), int(png.width * 4));
+                SDL_SetTextureBlendMode(slot.tex, SDL_BLENDMODE_BLEND);
+                SDL_SetTextureScaleMode(slot.tex, SDL_SCALEMODE_LINEAR);
+                slot.w = int(png.width);
+                slot.h = int(png.height);
+            }
+        }
+    } catch (const std::exception& e) {
+        LOG_WARN("Menu movie PNG override %s: %s", name.c_str(), e.what());
+    }
+    out_w = slot.w;
+    out_h = slot.h;
+    return slot.tex;
 }
 
 SDL_Texture* MenuMovies::still(const std::string& name) {
@@ -76,6 +117,28 @@ void MenuMovies::draw(const menu::LiveWidget& face, const SDL_FRect& dst, float 
     const menu::MovieFaceSettings s = menu::movie_face_settings(face.data);
     if (s.movie_name.empty()) return;
     const bool film = expand_alpha && expand_alpha();
+    if (!film) {
+        int ow = 0, oh = 0;
+        if (SDL_Texture* ov = override_still(s.movie_name, ow, oh); ov && ow > 0 && oh > 0 && dst.w > 0 && dst.h > 0) {
+            const float src_aspect = float(ow) / float(oh);
+            const float dst_aspect = dst.w / dst.h;
+            SDL_FRect src{0, 0, float(ow), float(oh)};
+            if (src_aspect > dst_aspect) {
+                const float nw = float(oh) * dst_aspect;
+                src.x = (float(ow) - nw) * 0.5f;
+                src.w = nw;
+            } else {
+                const float nh = float(ow) / dst_aspect;
+                src.y = (float(oh) - nh) * 0.5f;
+                src.h = nh;
+            }
+            const u8 a = u8(std::clamp(opacity, 0.0f, 1.0f) * 255.0f);
+            SDL_SetTextureAlphaMod(ov, a);
+            SDL_SetTextureBlendMode(ov, a < 255 ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
+            SDL_RenderTexture(r_, ov, &src, &dst);
+            return;
+        }
+    }
     if (film)
         // Another face of the page that names the same film shows the same picture of it.
         for (auto& [other, playing] : movies_)

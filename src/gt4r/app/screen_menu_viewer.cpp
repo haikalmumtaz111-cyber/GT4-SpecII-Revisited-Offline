@@ -3,6 +3,7 @@
 // pages, from the boot project on. How the properties are drawn is in docs/formats/menu.md.
 
 #include "gt4r/app/app.h"
+#include "gt4r/app/dspec_ui.h"
 #include "gt4r/app/game_area.h"
 #include "gt4r/app/game_options.h"
 #include "gt4r/app/page.h"
@@ -181,6 +182,7 @@ public:
     }
 
     void update(App& app, double dt) override {
+        dspec::sync(app);
         step_time_ += dt;
         title_frames_ = where() == std::pair<std::string, std::string>{"arcade", "TopRoot"} ? title_frames_ + 1 : 0;
         const MenuInput& m = app.menu();
@@ -1173,17 +1175,28 @@ private:
         const std::string icon = select_icon();
         const float icon_w = icon.empty() ? 0 : std::ceil(Ui::text_width(icon, 2)), before = icon.empty() ? 0 : icon_w + 7;
         bool whole = false;
-        const gt3r::UiRect to = menu_button_rect(*app_, ui, x, before + (icon.empty() ? 58.0f : 44.0f), whole);
+        const gt3r::UiRect to = menu_button_rect(*app_, ui, x, before + (icon.empty() ? 66.0f : 52.0f), whole);
         const gt3r::UiRect b = menu_button_ = slide_menu_button(to);
         float mx = 0, my = 0;
         const bool hover = app_->mouse_at(mx, my) && b.contains(mx, my);
         fade_menu_button(hover);
+        const bool gt7_badge = dspec::gt7_theme();
         auto draw = [&](float dx, float dy) {
             const gt3r::UiRect d{b.x + dx, b.y + dy, b.w, b.h};
+            if (gt7_badge) {
+                const float rad = d.h * 0.5f;
+                const Color fill = hover ? Color{22, 28, 40, 224} : Color{10, 13, 20, 184};
+                const Color border = hover ? Color{245, 248, 255, 225} : Color{255, 255, 255, 92};
+                ui.fill_round(d.x, d.y, d.w, d.h, rad, fill);
+                ui.frame_round(d.x, d.y, d.w, d.h, rad, 1.0f, border);
+                ui.text(d.x + (icon.empty() ? 10.0f : before + 2.0f), d.y + (d.h - Ui::kChar) / 2, "D-Spec 7", Color{240, 244, 252, 245});
+                if (!icon.empty()) ui.text_big(d.x + 7, d.y + (d.h - 2 * Ui::kChar) / 2 + 0.5f, icon, 2, Color{230, 236, 248, 240});
+                return;
+            }
             const bool game = draw_game_button(d, before);
             if (!game) {
                 ui.button(d, {}, hover, false);
-                ui.text(d.x + (icon.empty() ? 8 : before + 2), d.y + (d.h - Ui::kChar) / 2, "R-Spec", colors::kText);
+                ui.text(d.x + (icon.empty() ? 8 : before + 2), d.y + (d.h - Ui::kChar) / 2, "D-Spec 7", colors::kText);
             }
             if (!icon.empty()) ui.text_big(d.x + 7, d.y + (d.h - 2 * Ui::kChar) / 2 + 0.5f, icon, 2, game ? Color{24, 20, 10} : colors::kText);
         };
@@ -1219,7 +1232,7 @@ private:
         ui.text(left + Ui::text_width(name), b.y + 4, of, colors::kDim);
     }
 
-    // The R-Spec button moves to a new place (the on-screen controls shown or hidden, the window's shape) as the game's
+    // The D-Spec 7 button moves to a new place (the on-screen controls shown or hidden, the window's shape) as the game's
     // dialogs slide in (the cursor project's ConfirmDialog: an MMoveActor of ratio 0.2): each sixtieth of a second by a fifth
     // of the way left, its place and size alike. First shown, it is at its place.
     gt3r::UiRect slide_menu_button(const gt3r::UiRect& to) {
@@ -1242,7 +1255,7 @@ private:
         button_fade_time_ = now;
         button_lit_ = std::clamp(button_lit_ + (lit ? step : -step), 0.0f, 1.0f);
     }
-    // The game's button the R-Spec button is drawn as: Gran Turismo 4's dialog button (the cursor project's ConfirmDialog OK:
+    // The game's button the D-Spec 7 button is drawn as in Classic theme: Gran Turismo 4's dialog button (the cursor project's ConfirmDialog OK:
     // its frame `bg`, its lit frame `bgf`, its label in hm_16); Prologue's option button (option2 OptionRoot, the replay BGM's
     // On: its shadow, its face `bg`, its chosen face `bga` and its label in the menus' own font). Nothing when the disc has
     // neither.
@@ -1273,7 +1286,7 @@ private:
         return g;
     }
     // Drawn at `d`, at its own height (a frame's corners need it: a lower one folds them over), its parts' rectangles as wide
-    // as it, its lit face as lit as button_lit_, "R-Spec" on it, narrowed to fit, with `before` UI units at its left kept for the
+    // as it, its lit face as lit as button_lit_, "D-Spec 7" on it, narrowed to fit, with `before` UI units at its left kept for the
     // icon. False when the disc has no such button.
     bool draw_game_button(const gt3r::UiRect& d, float before) {
         if (!live_drawer_ || !runtime_) return false;
@@ -1303,7 +1316,7 @@ private:
             const float part_w = label ? std::min(r.x + r.w + w - own.w, w - (runtime_->is_prologue() ? 12 : 6)) - part_x : r.w + w - own.w;
             LiveWidget c = copy(*part, part_x, r.y, std::max(1.0f, part_w), std::max(1.0f, r.h + h - own.h), lit ? button_lit_ : 1);
             if (label) {
-                c.set_property("text", script::Value::string("R-Spec"));
+                c.set_property("text", script::Value::string("D-Spec 7"));
                 c.set_property("align", script::Value::integer(4));
                 c.set_property("adjust_scale", script::Value::integer(1));
             }
