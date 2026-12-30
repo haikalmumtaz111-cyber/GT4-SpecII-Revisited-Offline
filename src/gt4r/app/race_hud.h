@@ -47,15 +47,27 @@ struct HudState {
     std::array<u8, 3> sector_state{0, 0, 0};  // 0 none, 1 yellow, 2 green PB, 3 purple overall best
     bool player_fastest_lap = false;
     u8 player_tire_kind = 0xFF;
+    float ers_batt = 0.85f;           // F1 2026 visual ERS battery (0..1)
+    u8 ers_state = 0;                 // 0 Deploying, 1 Harvesting, 2 BoostActive, 3 OvertakeMode, 4 OvertakeBoost, 5 Depleted
+    bool s_mode = false;              // Active Aero S MODE lit on straight
+    float s_mode_dist_m = -1.0f;      // meters to next S MODE straight (1..250; -1 hidden)
+    float overtake_dist_m = -1.0f;    // meters to car ahead (<250m; -1 hidden)
     int lap = 1, laps = 0;            // the lap being driven; the race's laps (0: no count)
     bool no_lap = false;              // no lap count at all
     s64 lap_ms = -1, best_ms = -1, last_ms = -1;
     struct Dot {
         float x = 0, z = 0;
     };
+    struct TrackPoint {
+        float x = 0, z = 0;
+        bool smode = false;
+    };
+    std::shared_ptr<const std::vector<TrackPoint>> track_ribbon;
+    float player_fwd_x = 0, player_fwd_z = -1;
     std::array<Dot, 3> sector_dots{}; // world (x, z) of S1 (S/F), S2, S3 boundaries for map badges
     bool sector_dots_valid = false;
     std::vector<Dot> cars;            // every car's place on the course; the first is the player's
+    std::vector<u32> car_colors;      // team/manufacturer RGB color (0xRRGGBB) parallel to `cars`
     std::vector<int> letters;         // a network race: each car's letter (0 "A" .. 5 "F", its entry), in place of the dots
     double time = 0;                  // seconds since the race began, for the pulsing marker
     double run_time = 0;              // seconds of the physics' steps (the countdown's too): the hybrid panel's animations

@@ -1053,6 +1053,11 @@ public:
                 sector_dots_[1] = pick_dot(b1);
                 sector_dots_[2] = pick_dot(b2);
                 sector_dots_valid_ = true;
+                f1_telemetry_.init_track(road.checkpoints, len);
+                auto rib = std::make_shared<std::vector<HudState::TrackPoint>>();
+                rib->reserve(f1_telemetry_.track.size());
+                for (const auto& pt : f1_telemetry_.track) rib->push_back({pt.x, pt.z, pt.smode});
+                track_ribbon_ = std::move(rib);
             }
         }
         judge_ = race::LicenseJudge(setup.rules);
@@ -1215,6 +1220,7 @@ public:
         }
         split_prev_.clear(), split_first_.clear(), split_through_.clear(), split_steps_ = -1;
         sector_tracker_.reset();
+        f1_telemetry_.reset();
         best_run_.begin_run();
         pace_lists_.reset(int(splits_.size()) + 1), pace_prev_.clear();
         lap_first_.clear(), laps_seen_.clear(), lap_through_.clear(), event_gap_ms_ = 0, event_gap_car_ = -1, event_to_best_ = false, split_to_best_ = false;
@@ -3693,7 +3699,12 @@ public:
             h.mode_text = hud.word(mode_word_);
         }
         h.cars.clear();
-        for (const race::CarState& c : cars) h.cars.push_back({c.position.x, c.position.z});
+        h.car_colors.clear();
+        for (size_t i = 0; i < cars.size(); ++i) {
+            h.cars.push_back({cars[i].position.x, cars[i].position.z});
+            h.car_colors.push_back(offline_ai::team_color_rgb(car_short_name(i)));
+        }
+        h.track_ribbon = track_ribbon_;
         h.sector_dots = sector_dots_;
         h.sector_dots_valid = sector_dots_valid_;
         h.letters.clear();
@@ -3702,17 +3713,47 @@ public:
         // The display's car (RaceDisplay +0x2E: each step the camera's target, RaceSinglePlayer::vf74 -> RaceDisplay::vf11): its
         // place, laps, lap times and its dot as the map's own (✔ the original's B-spec Select Car); the race's time stays the race's.
         const size_t target = display_car();
+        if (target < cars.size()) {
+            h.player_fwd_x = cars[target].forward.x;
+            h.player_fwd_z = cars[target].forward.z;
+        }
         if (target != 0 && target < h.cars.size()) {
             std::swap(h.cars[0], h.cars[target]);
+            if (target < h.car_colors.size()) std::swap(h.car_colors[0], h.car_colors[target]);
             if (target < h.letters.size()) std::swap(h.letters[0], h.letters[target]);
         }
         const race::RaceFlow& flow = shown_flow();
         h.place = flow.place(target);
         h.standings.clear();
         if ((h.gt7 || h.mod) && !h.replay) fill_standings(h, flow, cars, target);
+        // Update F1 2026 visual ERS battery, S MODE zone countdown, and OVERTAKE distance
+        if (!h.replay && target < cars.size()) {
+            s64 gap_ahead_ms = -1;
+            float dist_ahead_m = -1.0f;
+            const auto& ord = flow.order();
+            for (size_t oi = 1; oi < ord.size(); ++oi) {
+                if (ord[oi] != target) continue;
+                const size_t ahead = ord[oi - 1];
+                if (ahead < cars.size())
+                    dist_ahead_m = std::hypot(cars[ahead].position.x - cars[target].position.x, cars[ahead].position.z - cars[target].position.z);
+                if (oi < h.standings.size() && h.standings[oi].gap_ms >= 0 && h.standings[oi - 1].gap_ms >= 0)
+                    gap_ahead_ms = h.standings[oi].gap_ms - h.standings[oi - 1].gap_ms;
+                break;
+            }
+            f1_telemetry_.update(flow.time_ms(), cars[target].course_v, cars[target].speed, cars[target].throttle, cars[target].brake, gap_ahead_ms, dist_ahead_m);
+            h.ers_batt = f1_telemetry_.batt;
+            h.ers_state = f1_telemetry_.ers_state;
+            h.s_mode = f1_telemetry_.s_mode;
+            h.s_mode_dist_m = f1_telemetry_.s_mode_dist_m;
+            h.overtake_dist_m = f1_telemetry_.overtake_dist_m;
+        }
         // The best lap's ghost while its lap runs: counted in Position, and its mark on the map (✔ 25-sound-cars: Position 2 and
         // the ghost's mark beside the player's).
-        if (target == 0 && !replaying_ && ghost_car()) h.place = place_with_ghost(h.place), h.cars.push_back({ghost_car()->position.x, ghost_car()->position.z});
+        if (target == 0 && !replaying_ && ghost_car()) {
+            h.place = place_with_ghost(h.place);
+            h.cars.push_back({ghost_car()->position.x, ghost_car()->position.z});
+            h.car_colors.push_back(0xE2E8F0u);
+        }
         h.lap = flow.lap_shown(target), h.laps = setup_.laps;
         // (no lap count on a road section and on a course without a lap, 0x34C470 and COURSE +0x12, nor in a test that counts cones)
         {
@@ -5092,6 +5133,8 @@ private:
     std::vector<std::string> player_names_;
     mutable race::LiveGaps live_gaps_; // (the GT7 style display's alone)
     mutable offline_ai::SectorTracker sector_tracker_; // F1 3-sector live split tracker (Opsi B)
+    mutable offline_ai::F1Telemetry f1_telemetry_;     // F1 2026 visual ERS, S-Mode & Overtake telemetry
+    std::shared_ptr<const std::vector<HudState::TrackPoint>> track_ribbon_;
     std::array<HudState::Dot, 3> sector_dots_{};
     bool sector_dots_valid_ = false;
     std::vector<OnlineRaceUi::Label> labels_; // and where its cars are in the picture

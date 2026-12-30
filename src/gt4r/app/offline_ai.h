@@ -245,4 +245,232 @@ struct SectorTracker {
     }
 };
 
+// Shared manufacturer/team accent color (0xRRGGBB) for F1 26 leaderboard stripes and dynamic minimap dots.
+inline u32 team_color_rgb(const std::string& car_name) {
+    std::string lo = car_name;
+    for (char& ch : lo)
+        if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
+    if (lo.find("red bull") != std::string::npos || lo.find("verstappen") != std::string::npos || lo.find("rb") != std::string::npos) return 0x3671C6u;
+    if (lo.find("mercedes") != std::string::npos || lo.find("amg") != std::string::npos || lo.find("w17") != std::string::npos) return 0x27F4D2u;
+    if (lo.find("ferrari") != std::string::npos || lo.find("sf-") != std::string::npos || lo.find("alfa") != std::string::npos) return 0xE8002Du;
+    if (lo.find("mclaren") != std::string::npos || lo.find("mp4") != std::string::npos) return 0xFF8000u;
+    if (lo.find("aston") != std::string::npos || lo.find("jaguar") != std::string::npos || lo.find("bentley") != std::string::npos) return 0x229971u;
+    if (lo.find("renault") != std::string::npos || lo.find("alpine") != std::string::npos) return 0x38BDF8u;
+    if (lo.find("bmw") != std::string::npos || lo.find("ford") != std::string::npos || lo.find("williams") != std::string::npos) return 0x1C69D4u;
+    if (lo.find("porsche") != std::string::npos || lo.find("ruf") != std::string::npos || lo.find("lotus") != std::string::npos || lo.find("corvette") != std::string::npos) return 0xFACC15u;
+    if (lo.find("audi") != std::string::npos || lo.find("toyota") != std::string::npos || lo.find("honda") != std::string::npos || lo.find("nissan") != std::string::npos) return 0xEB2026u;
+    if (lo.find("pagani") != std::string::npos || lo.find("subaru") != std::string::npos) return 0x38BDF8u;
+    static constexpr u32 kPalette[] = {0x27F4D2u, 0xFF8000u, 0x3671C6u, 0xE8002Du, 0x229971u, 0xFACC15u, 0x38BDF8u, 0xC06BFFu};
+    size_t hsh = 0;
+    for (unsigned char c : lo) hsh = hsh * 31u + c;
+    return kPalette[hsh % std::size(kPalette)];
+}
+
+// F1 2026 Visual Telemetry Engine:
+// - Automatically detects S MODE straight-line zones from circuit centerline checkpoints (any track!)
+// - Computes live countdown meters to next S MODE zone (1..250m) and OVERTAKE distance to car ahead (<250m)
+// - Runs a realistic 6-state visual ERS battery simulation (0..100%):
+//     0 = DEPLOYING, 1 = HARVESTING, 2 = BOOST ACTIVE, 3 = OVERTAKE MODE, 4 = OVERTAKE BOOST, 5 = BATTERY DEPLETED
+struct F1Telemetry {
+    struct RibbonPt {
+        float x = 0, z = 0, v = 0;
+        bool smode = false;
+    };
+
+    std::vector<RibbonPt> track;
+    float lap_len = 0;
+    float batt = 0.85f;
+    u8 ers_state = 0;
+    bool depleted_latch = false;
+    bool s_mode = false;
+    float s_mode_dist_m = -1.0f;
+    float overtake_dist_m = -1.0f;
+    s64 last_ms = -1;
+
+    void reset() {
+        batt = 0.85f;
+        ers_state = 0;
+        depleted_latch = false;
+        s_mode = false;
+        s_mode_dist_m = -1.0f;
+        overtake_dist_m = -1.0f;
+        last_ms = -1;
+    }
+
+    template <class CheckpointList>
+    void init_track(const CheckpointList& checkpoints, float length_m) {
+        track.clear();
+        lap_len = length_m;
+        if (checkpoints.size() < 8 || length_m < 100.0f) return;
+
+        // Sort checkpoint indices by v (distance along lap)
+        std::vector<size_t> idx(checkpoints.size());
+        for (size_t i = 0; i < idx.size(); ++i) idx[i] = i;
+        std::sort(idx.begin(), idx.end(), [&](size_t a, size_t b) { return checkpoints[a].v < checkpoints[b].v; });
+
+        // Downsample to ~16m spacing for crisp GPU ribbon & smooth curvature estimation
+        const float step_m = std::clamp(length_m / 360.0f, 12.0f, 22.0f);
+        float last_v = -1e9f;
+        for (size_t k : idx) {
+            const auto& cp = checkpoints[k];
+            if (cp.v < 0.0f || cp.v >= length_m) continue;
+            if (cp.v - last_v >= step_m || track.empty()) {
+                track.push_back({cp.middle.x, cp.middle.z, cp.v, false});
+                last_v = cp.v;
+            }
+        }
+        const size_t n = track.size();
+        if (n < 12) {
+            track.clear();
+            return;
+        }
+
+        // Compute smoothed curvature (rad/m) around the closed loop
+        std::vector<float> curv(n, 0.0f);
+        const auto wrap_ang = [](float a) {
+            while (a > 3.14159265f) a -= 6.2831853f;
+            while (a < -3.14159265f) a += 6.2831853f;
+            return a;
+        };
+        for (size_t i = 0; i < n; ++i) {
+            const RibbonPt& p0 = track[(i + n - 1) % n];
+            const RibbonPt& p1 = track[i];
+            const RibbonPt& p2 = track[(i + 1) % n];
+            const float dx1 = p1.x - p0.x, dz1 = p1.z - p0.z;
+            const float dx2 = p2.x - p1.x, dz2 = p2.z - p1.z;
+            const float ds = 0.5f * (std::hypot(dx1, dz1) + std::hypot(dx2, dz2));
+            if (ds > 1.0f) {
+                const float dth = std::fabs(wrap_ang(std::atan2(dz2, dx2) - std::atan2(dz1, dx1)));
+                curv[i] = dth / ds;
+            }
+        }
+        std::vector<float> smooth(n, 0.0f);
+        for (size_t i = 0; i < n; ++i) {
+            float sum = 0.0f;
+            for (int d = -2; d <= 2; ++d) sum += curv[(i + n + size_t(d)) % n];
+            smooth[i] = sum / 5.0f;
+        }
+
+        // Mark straight runs (two-pass: prefer >=250m straights, relax to >=150m on street circuits like Monaco)
+        auto mark_runs = [&](float max_curv, float min_len_m) -> bool {
+            bool any = false;
+            std::vector<u8> ok(n, 0);
+            for (size_t i = 0; i < n; ++i) ok[i] = smooth[i] < max_curv ? 1 : 0;
+            // Find a non-straight start so wrapped runs across S/F are measured whole
+            size_t start = 0;
+            while (start < n && ok[start]) ++start;
+            if (start == n) {
+                for (auto& pt : track) pt.smode = true;
+                return true;
+            }
+            size_t i = 0;
+            while (i < n) {
+                const size_t k = (start + i) % n;
+                if (!ok[k]) { ++i; continue; }
+                size_t j = i;
+                while (j < n && ok[(start + j) % n]) ++j;
+                const size_t run_cnt = j - i;
+                const float run_len = float(run_cnt) * (length_m / float(n));
+                if (run_len >= min_len_m) {
+                    // Trim last ~2 points before braking zone end so S MODE closes approaching the corner
+                    const size_t end_trim = run_cnt > 4 ? 2 : 0;
+                    for (size_t t = i; t < j - end_trim; ++t) track[(start + t) % n].smode = true;
+                    any = true;
+                }
+                i = j;
+            }
+            return any;
+        };
+        if (!mark_runs(0.0029f, 250.0f)) mark_runs(0.0044f, 145.0f);
+    }
+
+    void update(s64 now_ms, float course_v, float speed_mps, float throttle, float brake, s64 gap_ahead_ms, float dist_ahead_m) {
+        if (last_ms >= 0 && now_ms < last_ms) reset();
+        const float dt = last_ms >= 0 ? std::clamp(float(now_ms - last_ms) / 1000.0f, 0.0f, 0.1f) : 0.0f;
+        last_ms = now_ms;
+
+        const float speed_kmh = std::fabs(speed_mps) * 3.6f;
+
+        // 1. S MODE active & approach countdown (1..250m)
+        s_mode = false;
+        s_mode_dist_m = -1.0f;
+        if (!track.empty() && lap_len >= 100.0f) {
+            float v = std::fmod(course_v, lap_len);
+            if (v < 0.0f) v += lap_len;
+            // Find nearest point at or just before v
+            size_t cur = 0;
+            float best_d = 1e30f;
+            for (size_t i = 0; i < track.size(); ++i) {
+                const float d = std::fabs(track[i].v - v);
+                if (d < best_d) best_d = d, cur = i;
+            }
+            if (track[cur].smode && brake < 0.12f && speed_kmh >= 120.0f) {
+                s_mode = true;
+            } else if (!track[cur].smode) {
+                // Scan forward up to 260m for next S MODE zone entry
+                const size_t n = track.size();
+                for (size_t step = 1; step < n; ++step) {
+                    const size_t idx = (cur + step) % n;
+                    float dist = track[idx].v - v;
+                    if (dist < 0.0f) dist += lap_len;
+                    if (dist > 250.0f) break;
+                    if (track[idx].smode) {
+                        if (dist >= 1.0f) s_mode_dist_m = dist;
+                        break;
+                    }
+                }
+            }
+        } else if (brake < 0.12f && throttle >= 0.85f && speed_kmh >= 175.0f) {
+            s_mode = true;
+        }
+
+        // 2. Overtake availability (<1.05s) & countdown distance (10..250m)
+        const bool overtake_avail = gap_ahead_ms > 0 && gap_ahead_ms <= 1050;
+        overtake_dist_m = -1.0f;
+        if (!overtake_avail && gap_ahead_ms > 1050 && gap_ahead_ms <= 4500) {
+            float d = dist_ahead_m;
+            if (!(d > 0.0f)) d = (float(gap_ahead_ms) / 1000.0f) * std::max(speed_mps, 25.0f);
+            if (d >= 8.0f && d <= 250.0f) overtake_dist_m = d;
+        }
+
+        // 3. Real-time F1 2026 visual ERS battery simulation (0..100%)
+        if (dt > 0.0f) {
+            const bool braking = brake > 0.08f && speed_kmh > 15.0f;
+            const bool coasting = throttle < 0.12f && speed_kmh > 45.0f;
+            if (braking) {
+                batt = std::min(1.0f, batt + (0.14f * brake + 0.03f) * dt);
+                if (batt >= 0.06f) depleted_latch = false;
+                ers_state = 1; // HARVESTING
+            } else if (coasting) {
+                batt = std::min(1.0f, batt + 0.045f * dt);
+                if (batt >= 0.06f) depleted_latch = false;
+                ers_state = 1; // HARVESTING
+            } else if (depleted_latch || batt <= 0.004f) {
+                batt = 0.0f;
+                depleted_latch = true;
+                ers_state = 5; // BATTERY DEPLETED
+            } else if (overtake_avail) {
+                if (throttle >= 0.90f && speed_kmh >= 60.0f) {
+                    batt = std::max(0.0f, batt - 0.085f * dt);
+                    ers_state = 4; // OVERTAKE BOOST (bright cyan glow)
+                } else {
+                    batt = std::max(0.0f, batt - 0.022f * throttle * dt);
+                    ers_state = 3; // OVERTAKE MODE (cyan arc)
+                }
+            } else if (throttle >= 0.92f && speed_kmh >= 85.0f) {
+                batt = std::max(0.0f, batt - 0.062f * dt);
+                ers_state = 2; // BOOST ACTIVE (bright yellow glow)
+            } else {
+                batt = std::max(0.0f, batt - 0.016f * throttle * dt);
+                ers_state = 0; // DEPLOYING (normal yellow)
+            }
+            if (batt <= 0.004f && ers_state != 1) {
+                batt = 0.0f;
+                depleted_latch = true;
+                ers_state = 5;
+            }
+        }
+    }
+};
+
 } // namespace gt4r::offline_ai

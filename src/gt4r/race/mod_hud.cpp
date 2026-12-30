@@ -38,6 +38,9 @@ constexpr ValueName kValues[] = {
     {"online", HudValue::Online, Option::None}, {"long_race", HudValue::LongRace, Option::None}, {"leader", HudValue::Leader, Option::None},
     {"s1_state", HudValue::S1State, Option::Time}, {"s2_state", HudValue::S2State, Option::Time}, {"s3_state", HudValue::S3State, Option::Time},
     {"fastest_lap", HudValue::FastestLap, Option::Time}, {"tire_kind", HudValue::TireKind, Option::Meter},
+    {"ers_batt", HudValue::ErsBatt, Option::Meter}, {"ers_state", HudValue::ErsState, Option::Meter},
+    {"s_mode", HudValue::SMode, Option::Meter}, {"s_mode_dist", HudValue::SModeDist, Option::Meter},
+    {"overtake_dist", HudValue::OvertakeDist, Option::Meter},
 };
 static_assert(std::size(kValues) == size_t(HudValue::Count));
 
@@ -56,7 +59,8 @@ constexpr WordName kWords[] = {
     {"gap_behind", HudWord::GapBehind, Option::Position}, {"name_ahead", HudWord::NameAhead, Option::Position},
     {"name_behind", HudWord::NameBehind, Option::Position}, {"s1_time", HudWord::S1Time, Option::Time},
     {"s2_time", HudWord::S2Time, Option::Time}, {"s3_time", HudWord::S3Time, Option::Time},
-    {"throttle_pct", HudWord::ThrottlePct, Option::Meter},
+    {"throttle_pct", HudWord::ThrottlePct, Option::Meter}, {"ers_pct", HudWord::ErsPct, Option::Meter},
+    {"s_mode_m", HudWord::SModeMeters, Option::Meter}, {"overtake_m", HudWord::OvertakeMeters, Option::Meter},
 };
 static_assert(std::size(kWords) == size_t(HudWord::Count));
 
@@ -280,6 +284,10 @@ bool read_key(HudPart& p, const std::string& key, const std::string& v, bool& kn
         if (key == "sectors") {
             const std::string w = gt3r::to_lower(v);
             return p.sectors = w == "yes", w == "yes" || w == "no";
+        }
+        if (key == "dynamic") {
+            const std::string w = gt3r::to_lower(v);
+            return p.dynamic = w == "yes", w == "yes" || w == "no";
         }
     }
     known = false;
