@@ -56,6 +56,7 @@ constexpr WordName kWords[] = {
     {"gap_behind", HudWord::GapBehind, Option::Position}, {"name_ahead", HudWord::NameAhead, Option::Position},
     {"name_behind", HudWord::NameBehind, Option::Position}, {"s1_time", HudWord::S1Time, Option::Time},
     {"s2_time", HudWord::S2Time, Option::Time}, {"s3_time", HudWord::S3Time, Option::Time},
+    {"throttle_pct", HudWord::ThrottlePct, Option::Meter},
 };
 static_assert(std::size(kWords) == size_t(HudWord::Count));
 
@@ -273,6 +274,12 @@ bool read_key(HudPart& p, const std::string& key, const std::string& v, bool& kn
         if (key == "f1_style") {
             const std::string w = gt3r::to_lower(v);
             return p.f1_style = w == "yes", w == "yes" || w == "no";
+        }
+    }
+    if (k == Kind::Map) {
+        if (key == "sectors") {
+            const std::string w = gt3r::to_lower(v);
+            return p.sectors = w == "yes", w == "yes" || w == "no";
         }
     }
     known = false;

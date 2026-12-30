@@ -1029,6 +1029,32 @@ public:
         if (road_section.empty()) road_section = world_->course().section(course::kSlotRoadGtrw); // (Prologue's)
         splits_ = race::road_list(road_section, 0);
         if (splits_.size() > 3 && gt3_road_) splits_.resize(3); // (0x3B5FF8: four sectors at most)
+        sector_dots_valid_ = false;
+        {
+            const course::Runway& road = world_->course().road();
+            const float len = world_->lap_length();
+            if (!road.checkpoints.empty() && len >= 100.0f) {
+                float b1 = len / 3.0f, b2 = 2.0f * len / 3.0f;
+                if (splits_.size() >= 2) {
+                    const float s0 = splits_.front(), s1 = splits_.back();
+                    if (s0 > 20.0f && s1 > s0 + 20.0f && s1 < len - 20.0f) b1 = s0, b2 = s1;
+                }
+                const auto pick_dot = [&](float target_v) -> HudState::Dot {
+                    const course::Runway::Checkpoint* best = &road.checkpoints.front();
+                    float best_d = 1e30f;
+                    for (const course::Runway::Checkpoint& cp : road.checkpoints) {
+                        const float d = std::fabs(cp.v - target_v);
+                        if (d < best_d) best_d = d, best = &cp;
+                    }
+                    return {best->middle.x, best->middle.z};
+                };
+                // S1 label near 1/6 lap, S2 label at S1->S2 boundary (b1), S3 label at S2->S3 boundary (b2)
+                sector_dots_[0] = pick_dot(0.0f);
+                sector_dots_[1] = pick_dot(b1);
+                sector_dots_[2] = pick_dot(b2);
+                sector_dots_valid_ = true;
+            }
+        }
         judge_ = race::LicenseJudge(setup.rules);
         if (setup.rules.section >= 0)
             LOG_INFO("Drive: the test's section %d: from %.1f m to the goal at %.1f m", setup.rules.section, double(world_->start_race().section_start),
@@ -3668,6 +3694,8 @@ public:
         }
         h.cars.clear();
         for (const race::CarState& c : cars) h.cars.push_back({c.position.x, c.position.z});
+        h.sector_dots = sector_dots_;
+        h.sector_dots_valid = sector_dots_valid_;
         h.letters.clear();
         if (net_) // (each car's entry: its place on the grid)
             for (size_t i = 0; i < cars.size() && i < net_->seats().size(); ++i) h.letters.push_back(int(net_->seats()[i]));
@@ -5064,6 +5092,8 @@ private:
     std::vector<std::string> player_names_;
     mutable race::LiveGaps live_gaps_; // (the GT7 style display's alone)
     mutable offline_ai::SectorTracker sector_tracker_; // F1 3-sector live split tracker (Opsi B)
+    std::array<HudState::Dot, 3> sector_dots_{};
+    bool sector_dots_valid_ = false;
     std::vector<OnlineRaceUi::Label> labels_; // and where its cars are in the picture
     race::ResultBoard board_;
     float distance_ = 0, bspec_distance_ = 0;

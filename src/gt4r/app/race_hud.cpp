@@ -347,7 +347,7 @@ struct RaceHud::Impl {
     void draw_status(const HudState& s, float sx, float sy);
     void draw_targets(const HudState& s);
     void draw_tires(const HudState& s, const DisplayPlace& place);
-    void draw_map(const HudState& s, const DisplayRect* box = nullptr); // (`box`: fitted into it, in place of the disc's place)
+    void draw_map(const HudState& s, const DisplayRect* box = nullptr, bool show_sectors = false); // (`box`: fitted into it, in place of the disc's place)
     // The chase panel's rectangle (L, R, C its middle, B its bottom) in its forms: the whole picture's and a stacked half's, or
     // one of two side by side (its parts tied to no side of the screen).
     struct PanelForm {
@@ -849,6 +849,7 @@ struct RaceHud::Impl {
             case W::S1Time: return sector_fmt(s.sector_ms[0]);
             case W::S2Time: return sector_fmt(s.sector_ms[1]);
             case W::S3Time: return sector_fmt(s.sector_ms[2]);
+            case W::ThrottlePct: return std::to_string(int(std::lround(std::clamp(s.throttle, 0.0f, 1.0f) * 100.0f)));
             case W::Count: break;
             }
             return {};
@@ -938,65 +939,119 @@ struct RaceHud::Impl {
     }
     void mod_leaderboard(const race::HudPart& p, float x, float y, const HudState& s) {
         if (s.standings.size() < 2) return;
-        const float o = s.opacity, h = p.row_height, line = h * 0.75f;
+        const float o = s.opacity, h = p.row_height, line = h * 0.74f;
         const FontSpec names = mod_font(p.font, p.size);
         const float number = std::min(h * 1.3f, p.w * 0.25f), gap_room = p.w * 0.27f;
         s64 me_gap_ms = -1;
         if (p.f1_style)
             for (const HudState::Standing& st : s.standings)
                 if (st.player) me_gap_ms = st.gap_ms;
-        const auto tire_badge = [](u8 k, const char*& letter, race::HudColor& bg, race::HudColor& fg) -> bool {
+        const auto tire_info = [](u8 k, const char*& letter, const char*& png, race::HudColor& bg, race::HudColor& fg) -> bool {
             if (k == 0xFF) return false;
             // GT4 tire kinds: 0..2 N1..N3, 3..5 SH/SM/SS, 6..10 RSH/RH/RM/RS/RSS, 11 Dirt, 12 Snow
-            if (k == 11) { letter = "I", bg = {34, 197, 94, 245}, fg = {10, 14, 20, 255}; return true; }
-            if (k == 12) { letter = "W", bg = {56, 189, 248, 245}, fg = {10, 14, 20, 255}; return true; }
-            if (k == 2 || k == 5 || k == 9 || k == 10) { letter = "S", bg = {235, 32, 26, 245}, fg = {255, 255, 255, 255}; return true; }
-            if (k == 1 || k == 4 || k == 8) { letter = "M", bg = {250, 204, 21, 245}, fg = {14, 18, 26, 255}; return true; }
-            letter = "H", bg = {240, 244, 250, 245}, fg = {14, 18, 26, 255};
+            if (k == 11) { letter = "I", png = "tire_i.png", bg = {34, 197, 94, 245}, fg = {10, 14, 20, 255}; return true; }
+            if (k == 12) { letter = "W", png = "tire_w.png", bg = {56, 189, 248, 245}, fg = {10, 14, 20, 255}; return true; }
+            if (k == 2 || k == 5 || k == 9 || k == 10) { letter = "S", png = "tire_s.png", bg = {235, 32, 26, 245}, fg = {255, 255, 255, 255}; return true; }
+            if (k == 1 || k == 4 || k == 8) { letter = "M", png = "tire_m.png", bg = {250, 204, 21, 245}, fg = {14, 18, 26, 255}; return true; }
+            letter = "H", png = "tire_h.png", bg = {240, 244, 250, 245}, fg = {14, 18, 26, 255};
             return true;
+        };
+        const auto team_stripe = [](const std::string& car_name) -> race::HudColor {
+            std::string lo = car_name;
+            for (char& ch : lo)
+                if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
+            if (lo.find("red bull") != std::string::npos || lo.find("verstappen") != std::string::npos) return {54, 113, 198, 255};
+            if (lo.find("mercedes") != std::string::npos || lo.find("amg") != std::string::npos) return {39, 244, 210, 255};
+            if (lo.find("ferrari") != std::string::npos || lo.find("alfa") != std::string::npos) return {232, 0, 45, 255};
+            if (lo.find("mclaren") != std::string::npos) return {255, 128, 0, 255};
+            if (lo.find("aston") != std::string::npos || lo.find("jaguar") != std::string::npos || lo.find("bentley") != std::string::npos) return {34, 153, 113, 255};
+            if (lo.find("bmw") != std::string::npos || lo.find("ford") != std::string::npos || lo.find("alpine") != std::string::npos) return {28, 105, 212, 255};
+            if (lo.find("porsche") != std::string::npos || lo.find("ruf") != std::string::npos || lo.find("lotus") != std::string::npos || lo.find("corvette") != std::string::npos) return {250, 204, 21, 255};
+            if (lo.find("audi") != std::string::npos || lo.find("toyota") != std::string::npos || lo.find("honda") != std::string::npos || lo.find("nissan") != std::string::npos) return {235, 32, 38, 255};
+            if (lo.find("pagani") != std::string::npos || lo.find("subaru") != std::string::npos) return {56, 189, 248, 255};
+            static constexpr race::HudColor kPalette[] = {
+                {39, 244, 210, 255}, {255, 128, 0, 255}, {54, 113, 198, 255}, {232, 0, 45, 255},
+                {34, 153, 113, 255}, {250, 204, 21, 255}, {56, 189, 248, 255}, {192, 107, 255, 255},
+            };
+            size_t hsh = 0;
+            for (unsigned char c : lo) hsh = hsh * 31u + c;
+            return kPalette[hsh % std::size(kPalette)];
         };
         int last = 0;
         for (const int place : race::hud_board(int(s.standings.size()), std::clamp(s.place, 1, int(s.standings.size())), p.rows)) {
             const HudState::Standing& st = s.standings[size_t(place - 1)];
-            if (last && place > last + 1) y += h * 0.3f; // (places left out)
+            if (last && place > last + 1) y += h * 0.25f; // (places left out)
             last = place;
             const race::HudColor& words = st.player ? p.own_text : p.text_color;
-            if (const race::HudColor& row = st.player ? p.own_color : p.color; row.a) mod_box({x, y, p.w, h - 1}, mod_color(row, o));
-            if (p.f1_style && st.fastest_lap) mod_box({x, y, 3.0f, h - 1}, mod_color({180, 76, 255, 255}, o));
-            mod_line(names, x + number / 2 + (p.f1_style ? 1.5f : 0.0f), y + line, kCentered, words, o, std::to_string(place), number - 2);
-            float room = p.w - number - 4;
             if (p.f1_style) {
-                const float gap_w = gap_room;
-                const float badge_w = h - 3.0f;
-                const float badge_x = x + p.w - gap_w - badge_w - 6.0f;
-                const char* letter = nullptr;
+                const float left_w = std::floor(p.w * 0.64f);
+                const float right_w = p.w - left_w;
+                // Left dark glass column (matches F1 RACE header width)
+                const race::HudColor& lbg = st.player ? p.own_color : p.color;
+                if (lbg.a) mod_box({x, y, left_w, h}, mod_color(lbg, o));
+                mod_box({x, y + h - 0.7f, left_w, 0.7f}, mod_color({255, 255, 255, 22}, o));
+                // Right frosted translucent extension column (tire icon + relative gap)
+                const race::HudColor rbg = st.player ? race::HudColor{78, 88, 104, 214} : race::HudColor{64, 72, 86, 194};
+                mod_box({x + left_w, y, right_w, h}, mod_color(rbg, o));
+                mod_box({x + left_w, y + h - 0.7f, right_w, 0.7f}, mod_color({255, 255, 255, 26}, o));
+                // Purple Fastest Lap accent bar on far left
+                if (st.fastest_lap) mod_box({x, y, 2.8f, h}, mod_color({184, 84, 255, 255}, o));
+                // Position number
+                const race::HudColor pos_col = st.player ? words : race::HudColor{184, 196, 214, 255};
+                mod_line(names, x + 11.5f, y + line, kCentered, pos_col, o, std::to_string(place), 16.0f);
+                // Team / manufacturer vertical accent bar
+                mod_box({x + 21.0f, y + 2.5f, 2.4f, std::max(4.0f, h - 5.0f)}, mod_color(team_stripe(st.name), o));
+                // Driver / car name inside left glass column
+                const float name_x = x + 26.5f;
+                const float name_room = left_w - 29.5f;
+                if (name_room > 0) mod_line(names, name_x, y + line, 0, words, o, st.name, name_room);
+                // HD circular Pirelli tire ring inside right frosted column
+                const float icon_sz = std::max(8.0f, h - 3.0f);
+                const float icon_x = x + left_w + 5.0f;
+                const float icon_y = y + (h - icon_sz) * 0.5f;
+                const char *letter = nullptr, *png = nullptr;
                 race::HudColor tbg{}, tfg{};
-                if (tire_badge(st.tire_kind, letter, tbg, tfg)) {
-                    mod_box({badge_x, y + 1.5f, badge_w, h - 4.0f}, mod_color(tbg, o));
-                    mod_line(mod_font("text", p.size * 0.88f), badge_x + badge_w * 0.5f, y + line - 0.5f, kCentered, tfg, o, letter, badge_w - 1);
+                if (tire_info(st.tire_kind, letter, png, tbg, tfg)) {
+                    const auto it = mod_pictures.find(png);
+                    if (it != mod_pictures.end() && it->second.texture) {
+                        mod_box({icon_x, icon_y, icon_sz, icon_sz}, mod_color({255, 255, 255, 255}, o), it->second.texture);
+                    } else {
+                        mod_box({icon_x, icon_y + 0.5f, icon_sz, icon_sz - 1.0f}, mod_color(tbg, o));
+                        mod_line(mod_font("text", p.size * 0.85f), icon_x + icon_sz * 0.5f, y + line - 0.5f, kCentered, tfg, o, letter, icon_sz - 1.0f);
+                    }
                 }
+                // Relative gap right-aligned in right frosted column
+                const float gap_w = std::max(24.0f, right_w - icon_sz - 13.0f);
+                const race::HudColor gap_white{240, 245, 252, 255};
                 if (st.player) {
                     if (st.fastest_lap)
-                        mod_line(names, x + p.w - 4, y + line, kEndsAtPen, {180, 76, 255, 255}, o, "BEST", gap_w);
+                        mod_line(names, x + p.w - 5.0f, y + line, kEndsAtPen, {212, 146, 255, 255}, o, "BEST", gap_w);
+                    else
+                        mod_line(names, x + p.w - 5.0f, y + line, kEndsAtPen, {186, 196, 212, 225}, o, "--:--.---", gap_w);
                 } else if (st.gap_ms >= 0 && me_gap_ms >= 0) {
                     const s64 rel = st.gap_ms - me_gap_ms;
                     char b[24];
                     std::snprintf(b, sizeof b, "%c%.3f", rel < 0 ? '-' : '+', double(std::llabs(rel)) / 1000.0);
-                    const race::HudColor gcol = st.fastest_lap ? race::HudColor{216, 158, 255, 255} : words;
-                    mod_line(names, x + p.w - 4, y + line, kEndsAtPen, gcol, o, b, gap_w);
+                    const race::HudColor gcol = st.fastest_lap ? race::HudColor{216, 158, 255, 255} : gap_white;
+                    mod_line(names, x + p.w - 5.0f, y + line, kEndsAtPen, gcol, o, b, gap_w);
                 } else if (st.gap_ms > 0) {
                     char b[24];
                     std::snprintf(b, sizeof b, "+%.3f", double(st.gap_ms) / 1000.0);
-                    mod_line(names, x + p.w - 4, y + line, kEndsAtPen, words, o, b, gap_w);
+                    mod_line(names, x + p.w - 5.0f, y + line, kEndsAtPen, gap_white, o, b, gap_w);
                 }
-                room = badge_x - (x + number + 3.0f);
-            } else if (st.gap_ms > 0) {
+                y += h;
+                continue;
+            }
+            if (const race::HudColor& row = st.player ? p.own_color : p.color; row.a) mod_box({x, y, p.w, h - 1}, mod_color(row, o));
+            mod_line(names, x + number / 2, y + line, kCentered, words, o, std::to_string(place), number - 2);
+            float room = p.w - number - 4;
+            if (st.gap_ms > 0) {
                 char b[24];
                 std::snprintf(b, sizeof b, "+%.3f", double(st.gap_ms) / 1000);
                 mod_line(names, x + p.w - 4, y + line, kEndsAtPen, words, o, b, gap_room);
                 room -= std::min(text_width(names, b), gap_room) + 6;
             }
-            if (room > 0) mod_line(names, x + number + (p.f1_style ? 2.0f : 0.0f), y + line, 0, words, o, st.name, room);
+            if (room > 0) mod_line(names, x + number, y + line, 0, words, o, st.name, room);
             y += h;
         }
     }
@@ -1065,7 +1120,7 @@ struct RaceHud::Impl {
             case Kind::Scale: mod_scale(p, x, v, o); break;
             case Kind::Map: {
                 const DisplayRect box{x, p.y, w, h};
-                draw_map(s, &box);
+                draw_map(s, &box, p.sectors);
                 break;
             }
             case Kind::Leaderboard: mod_leaderboard(p, x, p.y, s); break;
@@ -1175,13 +1230,16 @@ void RaceHud::use_mod_hud(const race::ModHud* hud, u32 generation) {
     m.drop_mod_hud();
     if (!hud) return;
     m.mod_id = hud->id, m.mod_generation = generation, m.mod_layout = hud->layout;
-    for (const race::HudPart& p : m.mod_layout.parts) {
-        if (p.picture.empty() || m.mod_pictures.contains(p.picture)) continue;
-        Impl::Picture& pic = m.mod_pictures[p.picture];
+    const auto load_pic = [&](const std::string& name, bool required) {
+        if (name.empty() || m.mod_pictures.contains(name)) return;
         try {
-            const std::optional<Bytes> file = gt3r::read_mod_folder_file(hud->folder, p.picture);
-            if (!file) throw FormatError("it is not there");
+            const std::optional<Bytes> file = gt3r::read_mod_folder_file(hud->folder, name);
+            if (!file) {
+                if (required) throw FormatError("it is not there");
+                return;
+            }
             const gt3r::PngImage img = gt3r::decode_png(*file, race::kHudPictureSide, race::kHudPicturePixels);
+            Impl::Picture& pic = m.mod_pictures[name];
             pic.texture = SDL_CreateTexture(m.r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, int(img.width), int(img.height));
             if (!pic.texture) throw FormatError(SDL_GetError());
             SDL_UpdateTexture(pic.texture, nullptr, img.rgba.data(), int(img.width * 4));
@@ -1189,9 +1247,19 @@ void RaceHud::use_mod_hud(const race::ModHud* hud, u32 generation) {
             SDL_SetTextureScaleMode(pic.texture, SDL_SCALEMODE_LINEAR);
             pic.w = float(img.width), pic.h = float(img.height);
         } catch (const std::exception& e) {
-            LOG_WARN("HUD %s: picture %s: %s", hud->id.c_str(), p.picture.c_str(), e.what());
+            if (required) LOG_WARN("HUD %s: picture %s: %s", hud->id.c_str(), name.c_str(), e.what());
         }
+    };
+    bool want_f1 = false, want_sectors = false;
+    for (const race::HudPart& p : m.mod_layout.parts) {
+        if (!p.picture.empty()) load_pic(p.picture, true);
+        want_f1 = want_f1 || p.f1_style;
+        want_sectors = want_sectors || p.sectors;
     }
+    if (want_f1)
+        for (const char* f : {"tire_s.png", "tire_m.png", "tire_h.png", "tire_i.png", "tire_w.png"}) load_pic(f, false);
+    if (want_sectors)
+        for (const char* f : {"map_s1.png", "map_s2.png", "map_s3.png"}) load_pic(f, false);
     LOG_INFO("Race display: the HUD %s (%zu parts, %zu pictures)", hud->id.c_str(), m.mod_layout.parts.size(), m.mod_pictures.size());
 }
 
@@ -1702,7 +1770,7 @@ void RaceHud::Impl::draw_words(const HudState& s) {
 }
 
 // The course map with the cars on it; it neither turns nor scrolls.
-void RaceHud::Impl::draw_map(const HudState& s, const DisplayRect* box) {
+void RaceHud::Impl::draw_map(const HudState& s, const DisplayRect* box, bool show_sectors) {
     const DisplayPlace* p = cur->find(element::kMap);
     if ((!p && !box) || !map_texture || !s.show_map || map.image.width <= 0 || map.image.height <= 0) return;
     const float mw = float(map.image.width), mh = float(map.image.height);
@@ -1722,6 +1790,32 @@ void RaceHud::Impl::draw_map(const HudState& s, const DisplayRect* box) {
     SDL_SetTextureAlphaMod(map_texture, u8(255 * std::clamp(s.opacity, 0.0f, 1.0f)));
     const SDL_FRect dst = to_ui(at);
     SDL_RenderTexture(r, map_texture, nullptr, &dst); // (the map at its place: the cars are placed on it)
+    if (show_sectors && s.sector_dots_valid) {
+        static constexpr const char* kSecPng[3] = {"map_s1.png", "map_s2.png", "map_s3.png"};
+        static constexpr const char* kSecLbl[3] = {"S1", "S2", "S3"};
+        const FontSpec sf = mod_font("text", 48);
+        for (size_t sec = 0; sec < 3; ++sec) {
+            float mx = 0, my = 0;
+            map.map(s.sector_dots[sec].x, s.sector_dots[sec].z, mx, my);
+            const float px = at.x + mx * k, py = at.y + my * k;
+            const u8 st = s.sector_state[sec];
+            const race::HudColor dot_col = st == 3 ? race::HudColor{192, 107, 255, 255}
+                                           : st == 2 ? race::HudColor{34, 197, 94, 255}
+                                           : st == 1 ? race::HudColor{250, 204, 21, 255}
+                                                     : race::HudColor{56, 189, 248, 255};
+            // Pin dot right on the track centerline at the sector boundary
+            mod_box({px - 2.0f, py - 2.0f, 4.0f, 4.0f}, mod_color(dot_col, s.opacity));
+            const auto it = mod_pictures.find(kSecPng[sec]);
+            if (it != mod_pictures.end() && it->second.texture) {
+                const float bw = 15.0f, bh = 11.0f;
+                mod_box({px - bw * 0.5f, py - bh - 2.5f, bw, bh}, mod_color({255, 255, 255, 255}, s.opacity), it->second.texture);
+            } else {
+                const float bw = 14.0f, bh = 9.5f;
+                mod_box({px - bw * 0.5f, py - bh - 2.5f, bw, bh}, mod_color({14, 18, 28, 224}, s.opacity));
+                mod_line(sf, px, py - 4.0f, kCentered, dot_col, s.opacity, kSecLbl[sec], bw);
+            }
+        }
+    }
     for (size_t i = 1; i < s.cars.size(); ++i) marker(lettered ? letter(i) : rival, s.cars[i], kNeutral, s.opacity);
     if (lettered) {
         marker(letter(0), s.cars[0], 0x805EA8F2u, s.opacity);
