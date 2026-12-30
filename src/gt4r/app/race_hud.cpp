@@ -1272,12 +1272,12 @@ RaceHud::RaceHud(App& app, ByteSpan gtcm) : impl_(std::make_unique<Impl>()) {
         if (m.map.valid()) {
             const gt3r::Tex1::Image& src_img = m.map.shown.width ? m.map.shown : m.map.image;
             m.map_texture = m.make_texture(src_img);
-            if (src_img.width > 0 && src_img.height > 0 && src_img.rgba.size() >= size_t(src_img.width) * size_t(src_img.height) * 4) {
+            if (src_img.width > 0 && src_img.height > 0 && src_img.rgba.size() >= size_t(src_img.width) * size_t(src_img.height)) {
                 u32 x0 = src_img.width, y0 = src_img.height, x1 = 0, y1 = 0;
                 for (u32 yy = 0; yy < src_img.height; ++yy) {
-                    const u8* row = src_img.rgba.data() + size_t(yy) * size_t(src_img.width) * 4;
+                    const u32* row = src_img.rgba.data() + size_t(yy) * size_t(src_img.width);
                     for (u32 xx = 0; xx < src_img.width; ++xx) {
-                        if (row[size_t(xx) * 4 + 3] > 24) {
+                        if ((row[xx] >> 24) > 24u) {
                             if (xx < x0) x0 = xx;
                             if (xx > x1) x1 = xx;
                             if (yy < y0) y0 = yy;
