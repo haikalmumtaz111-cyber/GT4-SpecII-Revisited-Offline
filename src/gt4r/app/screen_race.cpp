@@ -1188,6 +1188,7 @@ public:
             license_sounded_ = false;
         }
         split_prev_.clear(), split_first_.clear(), split_through_.clear(), split_steps_ = -1;
+        sector_tracker_.reset();
         best_run_.begin_run();
         pace_lists_.reset(int(splits_.size()) + 1), pace_prev_.clear();
         lap_first_.clear(), laps_seen_.clear(), lap_through_.clear(), event_gap_ms_ = 0, event_gap_car_ = -1, event_to_best_ = false, split_to_best_ = false;
@@ -3571,8 +3572,28 @@ public:
         };
         const size_t n = std::min(cars.size(), flow.car_count());
         std::vector<double> at(n);
-        for (size_t i = 0; i < n; ++i) at[i] = along(i);
+        std::vector<int> counters(n);
+        std::vector<s64> bases(n), lines(n);
+        std::vector<float> vs(n);
+        s64 overall_best_lap = -1;
+        for (size_t i = 0; i < n; ++i) {
+            at[i] = along(i);
+            const race::RaceFlow::CarRecord& r = flow.car(i);
+            counters[i] = r.counter;
+            bases[i] = r.base_ms;
+            lines[i] = r.line_ms;
+            vs[i] = cars[i].course_v;
+            if (r.best_lap_ms > 0 && (overall_best_lap < 0 || r.best_lap_ms < overall_best_lap))
+                overall_best_lap = r.best_lap_ms;
+        }
         live_gaps_.update(flow.time_ms(), at);
+        sector_tracker_.update(flow.time_ms(), len, splits_, counters, bases, lines, vs);
+        if (target < sector_tracker_.cars.size()) {
+            h.sector_ms = sector_tracker_.cars[target].cur_ms;
+            h.sector_state = sector_tracker_.cars[target].cur_state;
+        }
+        h.player_tire_kind = world_->car_tire_kind(target);
+        h.player_fastest_lap = overall_best_lap > 0 && target < n && flow.car(target).best_lap_ms == overall_best_lap;
         for (const size_t car : flow.order()) {
             if (car >= n) continue;
             HudState::Standing st;
@@ -3582,6 +3603,8 @@ public:
             const size_t first = flow.order().front();
             st.gap_ms = car == first ? 0 : flow.car(car).finished && flow.car(first).finished ? flow.run_ms(car) - flow.run_ms(first) : live_gaps_.gap(at[car]);
             st.player = car == target;
+            st.tire_kind = world_->car_tire_kind(car);
+            st.fastest_lap = overall_best_lap > 0 && flow.car(car).best_lap_ms == overall_best_lap;
             h.standings.push_back(std::move(st));
         }
     }
@@ -5040,6 +5063,7 @@ private:
     bool pit_pending_ = false;    // `pit=1` not taken yet
     std::vector<std::string> player_names_;
     mutable race::LiveGaps live_gaps_; // (the GT7 style display's alone)
+    mutable offline_ai::SectorTracker sector_tracker_; // F1 3-sector live split tracker (Opsi B)
     std::vector<OnlineRaceUi::Label> labels_; // and where its cars are in the picture
     race::ResultBoard board_;
     float distance_ = 0, bspec_distance_ = 0;

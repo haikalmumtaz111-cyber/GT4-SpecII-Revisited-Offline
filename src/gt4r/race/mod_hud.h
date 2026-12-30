@@ -26,6 +26,8 @@ enum class HudValue : u8 {
     Place, Cars, Lap, Laps,
     // yes or no
     Turbo, HasNitrous, HasFuel, HasTires, HasClutch, ShiftLamp, Asm, BrakeSign, OilSign, Driver, Chase, Touch, Mph, Online, LongRace, Leader,
+    // Offline fork F1 telemetry extensions
+    S1State, S2State, S3State, FastestLap, TireKind,
     Count
 };
 using HudValues = std::array<float, size_t(HudValue::Count)>;
@@ -34,7 +36,7 @@ std::optional<HudValue> hud_value_named(std::string_view name);
 // The words of a text's {braces}.
 enum class HudWord : u8 {
     Speed, SpeedUnit, Rpm, Gear, SuggestedGear, Place, Cars, Lap, Laps, LapTime, BestTime, LastTime, TotalTime, Odometer, Fuel, Boost,
-    GapLeader, GapAhead, GapBehind, NameAhead, NameBehind, Count
+    GapLeader, GapAhead, GapBehind, NameAhead, NameBehind, S1Time, S2Time, S3Time, Count
 };
 std::optional<HudWord> hud_word_named(std::string_view name);
 
@@ -94,6 +96,7 @@ struct HudPart {
     int rows = 8;
     float row_height = 18;
     HudColor text_color{255, 255, 255, 255}, own_color{240, 242, 245, 242}, own_text{0, 0, 0, 255};
+    bool f1_style = false; // relative gaps (-/+), tire compound badge (S/M/H/I/W), purple fastest-lap bar
 
     bool shown(const HudValues& v) const;
 };

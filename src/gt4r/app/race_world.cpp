@@ -26,6 +26,7 @@
 #include "gt4r/sim/ai/bspec_skill.h"
 #include "gt4r/sim/ai/pace_practice.h"
 #include "gt4r/sim/ai/pit_tire_change.h"
+#include "gt4r/sim/pit_tires.h"
 #include "gt4r/formats/model/car_model.h"
 #include "gt4r/race/car_liveries.h"
 #include "gt4r/race/livery_chips.h"
@@ -800,6 +801,9 @@ void RaceWorld::build_simulation() {
             if (!noted_)
                 for (const std::string& note : session_->notes()) LOG_INFO("Drive: %s", note.c_str());
             sim_ = session_.get();
+            car_tire_kind_.assign(entries.size(), u8(0xFF));
+            for (size_t i = 0; i < entries.size(); ++i)
+                car_tire_kind_[i] = sim::tire_kind(*app_.db(), session_->equipment(i), 0);
             for (size_t i = 0; i < choices_.size(); ++i) session_->set_wheel_options(i, choices_[i].wheel_strength, choices_[i].wheel_assist);
             const sim::RaceRules race_rules = sim::race_rules(setup_.event_row, program);
             session_->set_race_rules(race_rules.hits, race_rules.speed_cap, race_rules.penalty_cap);
@@ -876,7 +880,8 @@ void RaceWorld::build_simulation() {
                         };
                         if (auto f = pit_hooks.hold) pit_hooks.hold = [f, note](size_t i, u16 h) { f(i, h), i == 0 ? note(false, K::Hold, h) : void(); };
                         if (auto f = pit_hooks.change_tires)
-                            pit_hooks.change_tires = [f, note](size_t i, u8 front, u8 rear, u8 axles) {
+                            pit_hooks.change_tires = [this, f, note](size_t i, u8 front, u8 rear, u8 axles) {
+                                if (i < car_tire_kind_.size() && (axles & 1)) car_tire_kind_[i] = front;
                                 f(i, front, rear, axles), i == 0 ? note(false, K::Tires, u32(front) | u32(rear) << 8 | u32(axles) << 16) : void();
                             };
                         if (auto f = pit_hooks.retune_tires) pit_hooks.retune_tires = [f, note](size_t i, u8 axles) { f(i, axles), i == 0 ? note(false, K::Grips, axles) : void(); };
@@ -1224,6 +1229,7 @@ void RaceWorld::set_equipment(size_t car, const sim::Equipment& eq) {
         b.u32v(u32(u64(eq.grip_rear) >> 32));
     const LogScope log(*this, race::LogOp::SetEquipment, b);
     if (car < setup_.entries.size()) setup_.entries[car].equipment = eq;
+    if (car < car_tire_kind_.size() && app_.db()) car_tire_kind_[car] = sim::tire_kind(*app_.db(), eq, 0);
 }
 
 void RaceWorld::set_condition(size_t entry, const std::optional<std::array<u8, 0x20>>& c) {

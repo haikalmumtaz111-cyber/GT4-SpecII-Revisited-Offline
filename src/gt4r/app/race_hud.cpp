@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <array>
 #include <map>
 #include <memory>
@@ -786,6 +787,9 @@ struct RaceHud::Impl {
         set(V::Asm, s.signs[0] > 0), set(V::BrakeSign, s.signs[1] > 0), set(V::OilSign, s.signs[2] > 0);
         set(V::Driver, s.driver_view), set(V::Chase, !s.driver_view), set(V::Touch, !s.touch_controls.empty()), set(V::Mph, mph);
         set(V::Online, !s.letters.empty()), set(V::LongRace, s.total_display), set(V::Leader, s.place == 1);
+        set(V::S1State, float(s.sector_state[0])), set(V::S2State, float(s.sector_state[1])), set(V::S3State, float(s.sector_state[2]));
+        set(V::FastestLap, s.player_fastest_lap ? 1.0f : 0.0f);
+        set(V::TireKind, s.player_tire_kind == 0xFF ? -1.0f : float(s.player_tire_kind));
         return v;
     }
     // A text's words now; empty when one of them has nothing to say (no car ahead, a gap not known): the text is not drawn.
@@ -802,6 +806,13 @@ struct RaceHud::Impl {
         const auto seconds = [](s64 ms) {
             char b[24];
             std::snprintf(b, sizeof b, "%.3f", double(ms) / 1000);
+            return std::string(b);
+        };
+        const auto sector_fmt = [](s64 ms) -> std::string {
+            if (ms < 0) return {};
+            char b[24];
+            if (ms < 60000) std::snprintf(b, sizeof b, "%.3f", double(ms) / 1000.0);
+            else std::snprintf(b, sizeof b, "%lld:%06.3f", static_cast<long long>(ms / 60000), double(ms % 60000) / 1000.0);
             return std::string(b);
         };
         const auto gap = [&](const HudState::Standing* o) {
@@ -835,6 +846,9 @@ struct RaceHud::Impl {
             case W::GapBehind: return gap(other(1));
             case W::NameAhead: return name(other(-1));
             case W::NameBehind: return name(other(1));
+            case W::S1Time: return sector_fmt(s.sector_ms[0]);
+            case W::S2Time: return sector_fmt(s.sector_ms[1]);
+            case W::S3Time: return sector_fmt(s.sector_ms[2]);
             case W::Count: break;
             }
             return {};
@@ -926,7 +940,21 @@ struct RaceHud::Impl {
         if (s.standings.size() < 2) return;
         const float o = s.opacity, h = p.row_height, line = h * 0.75f;
         const FontSpec names = mod_font(p.font, p.size);
-        const float number = std::min(h * 1.3f, p.w * 0.25f), gap_room = p.w * 0.3f;
+        const float number = std::min(h * 1.3f, p.w * 0.25f), gap_room = p.w * 0.27f;
+        s64 me_gap_ms = -1;
+        if (p.f1_style)
+            for (const HudState::Standing& st : s.standings)
+                if (st.player) me_gap_ms = st.gap_ms;
+        const auto tire_badge = [](u8 k, const char*& letter, race::HudColor& bg, race::HudColor& fg) -> bool {
+            if (k == 0xFF) return false;
+            // GT4 tire kinds: 0..2 N1..N3, 3..5 SH/SM/SS, 6..10 RSH/RH/RM/RS/RSS, 11 Dirt, 12 Snow
+            if (k == 11) { letter = "I", bg = {34, 197, 94, 245}, fg = {10, 14, 20, 255}; return true; }
+            if (k == 12) { letter = "W", bg = {56, 189, 248, 245}, fg = {10, 14, 20, 255}; return true; }
+            if (k == 2 || k == 5 || k == 9 || k == 10) { letter = "S", bg = {235, 32, 26, 245}, fg = {255, 255, 255, 255}; return true; }
+            if (k == 1 || k == 4 || k == 8) { letter = "M", bg = {250, 204, 21, 245}, fg = {14, 18, 26, 255}; return true; }
+            letter = "H", bg = {240, 244, 250, 245}, fg = {14, 18, 26, 255};
+            return true;
+        };
         int last = 0;
         for (const int place : race::hud_board(int(s.standings.size()), std::clamp(s.place, 1, int(s.standings.size())), p.rows)) {
             const HudState::Standing& st = s.standings[size_t(place - 1)];
@@ -934,15 +962,41 @@ struct RaceHud::Impl {
             last = place;
             const race::HudColor& words = st.player ? p.own_text : p.text_color;
             if (const race::HudColor& row = st.player ? p.own_color : p.color; row.a) mod_box({x, y, p.w, h - 1}, mod_color(row, o));
-            mod_line(names, x + number / 2, y + line, kCentered, words, o, std::to_string(place), number - 2);
+            if (p.f1_style && st.fastest_lap) mod_box({x, y, 3.0f, h - 1}, mod_color({180, 76, 255, 255}, o));
+            mod_line(names, x + number / 2 + (p.f1_style ? 1.5f : 0.0f), y + line, kCentered, words, o, std::to_string(place), number - 2);
             float room = p.w - number - 4;
-            if (st.gap_ms > 0) {
+            if (p.f1_style) {
+                const float gap_w = gap_room;
+                const float badge_w = h - 3.0f;
+                const float badge_x = x + p.w - gap_w - badge_w - 6.0f;
+                const char* letter = nullptr;
+                race::HudColor tbg{}, tfg{};
+                if (tire_badge(st.tire_kind, letter, tbg, tfg)) {
+                    mod_box({badge_x, y + 1.5f, badge_w, h - 4.0f}, mod_color(tbg, o));
+                    mod_line(mod_font("text", p.size * 0.88f), badge_x + badge_w * 0.5f, y + line - 0.5f, kCentered, tfg, o, letter, badge_w - 1);
+                }
+                if (st.player) {
+                    if (st.fastest_lap)
+                        mod_line(names, x + p.w - 4, y + line, kEndsAtPen, {180, 76, 255, 255}, o, "BEST", gap_w);
+                } else if (st.gap_ms >= 0 && me_gap_ms >= 0) {
+                    const s64 rel = st.gap_ms - me_gap_ms;
+                    char b[24];
+                    std::snprintf(b, sizeof b, "%c%.3f", rel < 0 ? '-' : '+', double(std::llabs(rel)) / 1000.0);
+                    const race::HudColor gcol = st.fastest_lap ? race::HudColor{216, 158, 255, 255} : words;
+                    mod_line(names, x + p.w - 4, y + line, kEndsAtPen, gcol, o, b, gap_w);
+                } else if (st.gap_ms > 0) {
+                    char b[24];
+                    std::snprintf(b, sizeof b, "+%.3f", double(st.gap_ms) / 1000.0);
+                    mod_line(names, x + p.w - 4, y + line, kEndsAtPen, words, o, b, gap_w);
+                }
+                room = badge_x - (x + number + 3.0f);
+            } else if (st.gap_ms > 0) {
                 char b[24];
                 std::snprintf(b, sizeof b, "+%.3f", double(st.gap_ms) / 1000);
                 mod_line(names, x + p.w - 4, y + line, kEndsAtPen, words, o, b, gap_room);
                 room -= std::min(text_width(names, b), gap_room) + 6;
             }
-            if (room > 0) mod_line(names, x + number, y + line, 0, words, o, st.name, room);
+            if (room > 0) mod_line(names, x + number + (p.f1_style ? 2.0f : 0.0f), y + line, 0, words, o, st.name, room);
             y += h;
         }
     }

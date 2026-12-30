@@ -361,6 +361,8 @@ public:
     // The race wears its tires (its rules on), and a wheel's wear level as the display takes it (-0x80 .. 0x7F).
     bool wears_tires() const { return session_ && (session_->wear_rules().tread_on || session_->wear_rules().second_on); }
     int tire_level(size_t car, int wheel) const { return session_ ? session_->wear_level(car, wheel) : -0x80; }
+    // Current front tire compound kind (0..12, 0xFF unknown), updated when cars change tires in the pits.
+    u8 car_tire_kind(size_t car) const { return car < car_tire_kind_.size() ? car_tire_kind_[car] : u8(0xFF); }
     // B-spec's pit command waiting for this car (0x3F19E0 command 6: F +0x4B1 bit 3).
     bool pit_requested(size_t car) const { return pits_ && car < car_visuals_.size() && (pits_->car(car).flags & 8) != 0; }
     int pit_stops(size_t car) const { return pits_ && car < car_visuals_.size() ? pits_->stops(car) : 0; }
@@ -874,6 +876,7 @@ private:
     float cinema_ema_dt_ = 1.0f / 60.0f;
     std::optional<Lens> lens_;
     int export_width_ = 0, export_height_ = 0;
+    std::vector<u8> car_tire_kind_;
     std::unique_ptr<Impl> impl_;
 };
 

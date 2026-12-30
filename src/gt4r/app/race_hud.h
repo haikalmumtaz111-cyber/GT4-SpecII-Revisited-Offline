@@ -39,8 +39,14 @@ struct HudState {
         std::string name;
         s64 gap_ms = -1;              // behind the leader; -1 unknown, 0 the leader
         bool player = false;
+        u8 tire_kind = 0xFF;          // GT4 front tire kind (0..12; 0xFF unknown)
+        bool fastest_lap = false;     // holds overall fastest lap of the race
     };
     std::vector<Standing> standings;  // (gt7, mod) in race order: the leaderboard
+    std::array<s64, 3> sector_ms{-1, -1, -1}; // player's S1/S2/S3 times (ms; -1 none)
+    std::array<u8, 3> sector_state{0, 0, 0};  // 0 none, 1 yellow, 2 green PB, 3 purple overall best
+    bool player_fastest_lap = false;
+    u8 player_tire_kind = 0xFF;
     int lap = 1, laps = 0;            // the lap being driven; the race's laps (0: no count)
     bool no_lap = false;              // no lap count at all
     s64 lap_ms = -1, best_ms = -1, last_ms = -1;

@@ -36,6 +36,8 @@ constexpr ValueName kValues[] = {
     {"brake_sign", HudValue::BrakeSign, Option::Meter}, {"oil_sign", HudValue::OilSign, Option::Meter}, {"driver", HudValue::Driver, Option::None},
     {"chase", HudValue::Chase, Option::None}, {"touch", HudValue::Touch, Option::None}, {"mph", HudValue::Mph, Option::None},
     {"online", HudValue::Online, Option::None}, {"long_race", HudValue::LongRace, Option::None}, {"leader", HudValue::Leader, Option::None},
+    {"s1_state", HudValue::S1State, Option::Time}, {"s2_state", HudValue::S2State, Option::Time}, {"s3_state", HudValue::S3State, Option::Time},
+    {"fastest_lap", HudValue::FastestLap, Option::Time}, {"tire_kind", HudValue::TireKind, Option::Meter},
 };
 static_assert(std::size(kValues) == size_t(HudValue::Count));
 
@@ -52,7 +54,8 @@ constexpr WordName kWords[] = {
     {"total_time", HudWord::TotalTime, Option::Time}, {"odometer", HudWord::Odometer, Option::Meter}, {"fuel", HudWord::Fuel, Option::Meter},
     {"boost", HudWord::Boost, Option::Meter}, {"gap_leader", HudWord::GapLeader, Option::Position}, {"gap_ahead", HudWord::GapAhead, Option::Position},
     {"gap_behind", HudWord::GapBehind, Option::Position}, {"name_ahead", HudWord::NameAhead, Option::Position},
-    {"name_behind", HudWord::NameBehind, Option::Position},
+    {"name_behind", HudWord::NameBehind, Option::Position}, {"s1_time", HudWord::S1Time, Option::Time},
+    {"s2_time", HudWord::S2Time, Option::Time}, {"s3_time", HudWord::S3Time, Option::Time},
 };
 static_assert(std::size(kWords) == size_t(HudWord::Count));
 
@@ -267,6 +270,10 @@ bool read_key(HudPart& p, const std::string& key, const std::string& v, bool& kn
         if (key == "text_color") return color(p.text_color);
         if (key == "own_color") return color(p.own_color);
         if (key == "own_text") return color(p.own_text);
+        if (key == "f1_style") {
+            const std::string w = gt3r::to_lower(v);
+            return p.f1_style = w == "yes", w == "yes" || w == "no";
+        }
     }
     known = false;
     return true;

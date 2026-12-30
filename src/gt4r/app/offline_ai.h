@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <functional>
 #include <map>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -127,5 +128,121 @@ inline void apply_pace(const gt3r::IniDocument& cfg, sim::ai::Pace& pace) {
         pace.corner[k] = scale(pace.corner[k], 125);
     }
 }
+
+// Tracks real-time 3-sector timing (S1 / S2 / S3) for every car in a race using track splits
+// (or 1/3 & 2/3 of lap length if the course defines fewer than 2 splits).
+// Sector states: 0 = none/running, 1 = yellow (slower), 2 = green (personal best), 3 = purple (overall best).
+struct SectorTracker {
+    struct Car {
+        int last_counter = 0;
+        int sector = 0;         // 0=S1, 1=S2, 2=S3
+        float prev_v = 0;
+        bool has_v = false;
+        s64 sector_start_ms = -1;
+        s64 hold_until_ms = -1; // keep completed lap's S1/S2/S3 visible briefly into next lap
+        std::array<s64, 3> cur_ms{-1, -1, -1};
+        std::array<u8, 3> cur_state{0, 0, 0};
+        std::array<s64, 3> best_ms{-1, -1, -1};
+    };
+
+    std::vector<Car> cars;
+    std::array<s64, 3> overall_best{-1, -1, -1};
+    s64 last_time_ms = -1;
+
+    void reset() {
+        cars.clear();
+        overall_best = {-1, -1, -1};
+        last_time_ms = -1;
+    }
+
+    void record(size_t i, int s, s64 dur_ms) {
+        if (s < 0 || s >= 3 || dur_ms < 1000 || dur_ms > 3600000) return;
+        Car& c = cars[i];
+        u8 st = 1; // yellow
+        if (overall_best[size_t(s)] < 0 || dur_ms <= overall_best[size_t(s)]) {
+            overall_best[size_t(s)] = dur_ms;
+            if (c.best_ms[size_t(s)] < 0 || dur_ms < c.best_ms[size_t(s)]) c.best_ms[size_t(s)] = dur_ms;
+            st = 3; // purple (overall fastest)
+        } else if (c.best_ms[size_t(s)] < 0 || dur_ms <= c.best_ms[size_t(s)]) {
+            c.best_ms[size_t(s)] = dur_ms;
+            st = 2; // green (personal best)
+        }
+        c.cur_ms[size_t(s)] = dur_ms;
+        c.cur_state[size_t(s)] = st;
+    }
+
+    void update(s64 now_ms, double lap_len, std::span<const float> splits,
+                std::span<const int> counters, std::span<const s64> base_ms,
+                std::span<const s64> line_ms, std::span<const float> course_v) {
+        if (lap_len < 100.0 || counters.empty()) return;
+        if (last_time_ms >= 0 && now_ms < last_time_ms) reset();
+        last_time_ms = now_ms;
+        const size_t n = counters.size();
+        if (cars.size() != n) {
+            reset();
+            cars.resize(n);
+            last_time_ms = now_ms;
+        }
+        float b1 = float(lap_len / 3.0), b2 = float(2.0 * lap_len / 3.0);
+        if (splits.size() >= 2) {
+            const float s0 = splits.front(), s1 = splits.back();
+            if (s0 > 20.0f && s1 > s0 + 20.0f && s1 < float(lap_len) - 20.0f) b1 = s0, b2 = s1;
+        }
+        for (size_t i = 0; i < n; ++i) {
+            Car& c = cars[i];
+            const int ctr = counters[i];
+            const float v = course_v[i];
+            if (!c.has_v) {
+                c.has_v = true;
+                c.prev_v = v;
+                c.last_counter = ctr;
+                c.sector = v >= b2 ? 2 : v >= b1 ? 1 : 0;
+                c.sector_start_ms = ctr >= 1 && base_ms[i] >= 0 ? base_ms[i] : now_ms;
+                continue;
+            }
+            if (ctr > c.last_counter) {
+                const s64 cross = (c.last_counter == 0 && ctr == 1 && base_ms[i] >= 0 && base_ms[i] <= now_ms)
+                                      ? base_ms[i]
+                                      : (line_ms[i] >= 0 ? line_ms[i] : now_ms);
+                if (c.last_counter >= 1 && c.sector == 2 && c.sector_start_ms >= 0) {
+                    record(i, 2, cross - c.sector_start_ms);
+                    c.hold_until_ms = cross + 4000; // hold S1/S2/S3 for 4s after crossing S/F line
+                }
+                c.last_counter = ctr;
+                c.sector = 0;
+                c.sector_start_ms = cross;
+                c.prev_v = v;
+                continue;
+            }
+            // Clear prior lap's S2/S3 once the 4s post-line hold expires
+            if (c.hold_until_ms >= 0 && now_ms >= c.hold_until_ms && c.sector == 0) {
+                c.cur_ms = {-1, -1, -1};
+                c.cur_state = {0, 0, 0};
+                c.hold_until_ms = -1;
+            }
+            if (ctr >= 1) {
+                // Forward crossing of sector boundary (guard against wrap-around jumps)
+                const float dv = v - c.prev_v;
+                if (dv >= 0.0f && dv < float(lap_len) * 0.25f) {
+                    if (c.sector == 0 && c.prev_v < b1 && v >= b1) {
+                        if (c.hold_until_ms >= 0) {
+                            c.cur_ms = {-1, -1, -1};
+                            c.cur_state = {0, 0, 0};
+                            c.hold_until_ms = -1;
+                        }
+                        if (c.sector_start_ms >= 0) record(i, 0, now_ms - c.sector_start_ms);
+                        c.sector = 1;
+                        c.sector_start_ms = now_ms;
+                    } else if (c.sector == 1 && c.prev_v < b2 && v >= b2) {
+                        if (c.sector_start_ms >= 0) record(i, 1, now_ms - c.sector_start_ms);
+                        c.sector = 2;
+                        c.sector_start_ms = now_ms;
+                    }
+                }
+            }
+            c.prev_v = v;
+        }
+    }
+};
 
 } // namespace gt4r::offline_ai
