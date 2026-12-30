@@ -1,0 +1,102 @@
+name: Build Offline Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: offline-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-offline:
+    runs-on: ubuntu-24.04
+    env:
+      GRADLE_USER_HOME: ${{ github.workspace }}/.gradle-home
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}/.
+      CCACHE_NOHASHDIR: 'true'
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 21
+
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            .gradle-home/caches/modules-2
+            .gradle-home/wrapper/dists
+          key: gradle-offline-${{ hashFiles('android/build.gradle', 'android/app/build.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-offline-
+
+      - name: Install ccache
+        run: sudo apt-get update && sudo apt-get install -y ccache
+
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-offline-arm64-${{ github.sha }}
+          restore-keys: ccache-offline-arm64-
+
+      - name: Install NDK and CMake
+        run: |
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+
+      - name: Fetch SDL3
+        run: android/fetch-sdl.sh
+
+      - name: Build arm64-v8a APK (RelWithDebInfo)
+        working-directory: android
+        run: |
+          ccache -z
+          ./gradlew --no-daemon assembleDebug -PcompilerLauncher=ccache -Pabis=arm64-v8a
+          ccache -s
+
+      - name: Verify APK
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          [ -f "$apk" ] || { echo "::error::APK not found at $apk"; ls -la android/app/build/outputs/apk/debug || true; exit 1; }
+          bt=$(ls -d "$ANDROID_SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | grep -v '^WARNING' || true
+          badging=$("$bt/aapt2" dump badging "$apk")
+          echo "$badging" | head -n 5
+          echo "$badging" | grep -q "package: name='org.gt4revisited.gt4r.specii.offline'" || { echo "::error::Unexpected package ID"; exit 1; }
+          echo "$badging" | grep -q "application-label:'GT4 R-Spec Offline'" || { echo "::error::Unexpected launcher label"; exit 1; }
+          cp "$apk" GT4-R-Spec-Offline-arm64.apk
+          ls -lh GT4-R-Spec-Offline-arm64.apk
+          sha256sum GT4-R-Spec-Offline-arm64.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GT4-R-Spec-Offline-arm64
+          path: GT4-R-Spec-Offline-arm64.apk
+          retention-days: 30
+
+      - name: Publish direct-download Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="offline-latest"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" GT4-R-Spec-Offline-arm64.apk --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" GT4-R-Spec-Offline-arm64.apk \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "GT4 R-Spec Offline (Custom AI Difficulty)" \
+              --notes "Side-by-side Android arm64-v8a build (\`org.gt4revisited.gt4r.specii.offline\`, label **GT4 R-Spec Offline**) with configurable offline **AI tire grip** (default \`0% Fair\`, disabling GT4 Arcade's hardcoded \`+20%\` AI grip bonus; adjustable \`-20%\` to \`+15%\` or vanilla \`+20%\`) and **AI pace** (\`75%\` to \`110%\`) in **Quick race** and **Settings > Disc & saves**."
+          fi

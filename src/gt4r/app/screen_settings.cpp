@@ -9,6 +9,7 @@
 #include "gt4r/formats/db/mod_makers.h"
 #include "gt4r/app/app_identity.h"
 #include "platform/device_test_process.h"
+#include "gt4r/app/offline_ai.h"
 #include "gt4r/app/online.h"
 #include "gt4r/app/screen_saves.h"
 #include "gt4r/app/settings_help.h"
@@ -1115,6 +1116,8 @@ private:
         }
         save_rows(app);
         rows_.action("Saved games", "", "open the list", [a] { a->push(make_saves_screen(*a)); });
+        rows_.heading("AI difficulty (Offline)");
+        offline_ai::add_rows(rows_, app.config(), [a] { a->save_config(); });
         // The server the races over the internet meet through (the offered one until another or none is chosen; the Multi-LAN
         // Race's page takes a name typed).
         rows_.heading("Online races");

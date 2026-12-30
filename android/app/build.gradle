@@ -72,8 +72,8 @@ android {
     ndkVersion '27.0.12077973'
 
     defaultConfig {
-        // GT4 R-Spec uses a distinct package id so its saves/install coexist with the separate GT4 Revisited app.
-        applicationId 'org.gt4revisited.gt4r.specii'
+        // GT4 R-Spec Offline uses a distinct package id so it installs alongside the official GT4 R-Spec app.
+        applicationId 'org.gt4revisited.gt4r.specii.offline'
         minSdk 24
         targetSdk 35
         versionCode gt4rVersion[0] * 10000 + gt4rVersion[1] * 100 + gt4rVersion[2]
@@ -139,7 +139,6 @@ android {
         // A debug build is its own app (org.gt4revisited.gt4r.debug, "GT4R Debug" in the launcher,
         // src/debug/res): it installs beside a release copy, which keeps its own saves and settings.
         debug {
-            applicationIdSuffix '.debug'
             externalNativeBuild {
                 cmake {
                     arguments '-DCMAKE_BUILD_TYPE=RelWithDebInfo'

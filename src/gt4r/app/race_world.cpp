@@ -1,4 +1,5 @@
 #include "gt4r/app/race_world.h"
+#include "gt4r/app/offline_ai.h"
 #include "gt4r/app/world_record.h"
 
 #include "gt4r/net/lan_rules.h"
@@ -808,7 +809,13 @@ void RaceWorld::build_simulation() {
                 if (setup_.event_row.size() > 0x56)
                     for (size_t k = 0; k < 4; ++k) grip[k] = gt3r::s8(setup_.event_row[0x53 + k]);
                 // (Prologue's program has no rule that turns a 0 into 20, 0x3BC048: its single races' rows carry the 20)
-                session_->set_class_grip(setup_.event_grips || app_.db()->prologue() ? grip : sim::rules::single_race_class_grip(grip));
+                const std::array<gt3r::s8, 4> resolved = offline_ai::resolve_class_grip(setup_.options, grip, setup_.event_grips, app_.db()->prologue());
+                session_->set_class_grip(resolved);
+                if (setup_.options.count(offline_ai::kGripOption))
+                    LOG_INFO("Drive: offline AI class_grip=%+d%%, throttle/brake/corner=%u/%u/%u%%",
+                             int(resolved[0]), unsigned(setup_.pace.throttle[0] ? setup_.pace.throttle[0] : 100),
+                             unsigned(setup_.pace.brake[0] ? setup_.pace.brake[0] : 100),
+                             unsigned(setup_.pace.corner[0] ? setup_.pace.corner[0] : 100));
             }
             if (setup_.event_row.size() >= 0x74) { // the event's tire wear (the rule block's +0x2C .. +0x34, 0x35E108)
                 u8 rule_block[0x80] = {};
@@ -936,7 +943,7 @@ void RaceWorld::smart_field(const sim::Program& program, const std::vector<sim::
         std::array<gt3r::s8, 4> grip{};
         if (setup_.event_row.size() > 0x56)
             for (size_t k = 0; k < 4; ++k) grip[k] = gt3r::s8(setup_.event_row[0x53 + k]);
-        if (!setup_.event_grips) grip = sim::rules::single_race_class_grip(grip);
+        grip = offline_ai::resolve_class_grip(setup_.options, grip, setup_.event_grips, app_.db()->prologue());
         sim::Session::Options options;
         options.rules = race::event_rule_block(setup_.event_row);
         s.rules.assign(reinterpret_cast<const char*>(grip.data()), grip.size());

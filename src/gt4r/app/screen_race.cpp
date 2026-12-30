@@ -39,6 +39,7 @@
 #include "gt4r/app/race_world.h"
 #include "gt4r/app/scoreboard.h"
 #include "gt4r/app/suspend_resume.h"
+#include "gt4r/app/offline_ai.h"
 #include "gt4r/app/world_record.h"
 #include "gt4r/menu/no_card.h"
 #include "gt4r/race/suspend_career.h"
@@ -957,6 +958,10 @@ public:
                 e.remote = !c.local_cpu;
             }
             ws.entries.push_back(e);
+        }
+        if (!setup.online && !setup.world_record && !ws.event_grips && !ws.pace.solo && ws.conductor == race::Conductor::Other) {
+            ws.options[offline_ai::kGripOption] = offline_ai::grip_key(app.config());
+            offline_ai::apply_pace(app.config(), ws.pace);
         }
         if (setup.world_record) { // (a saved replay's race as it was set up; the music this race's)
             std::shared_ptr<audio::RacePlaylist> playlist = ws.playlist;

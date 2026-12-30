@@ -1,23 +1,7 @@
-name: build
+name: build (upstream manual)
 
 on:
-  # Branches build once, through their pull request; a push runs only for master and tags (a tag's run builds the
-  # packages and reads the checks from its commit's push run: job `checked`).
-  # While the repository is private (no Actions minutes), pushes to master build nothing; tags and manual runs still do.
-  push:
-    branches: [master, main]
-    tags: ['v*']
-  pull_request:
-    types: [opened, synchronize, reopened, closed] # closed: cancels the pull request's run (no jobs run)
-  # The nightly build (job `nightly`; docs/BUILDING.md "Nightly builds"), once a day. GitHub starts
-  # scheduled runs late or not at all when it is busy, so there are three starts, 90 minutes apart:
-  # the first that runs makes the day's nightly, the later ones do nothing (or try again after a
-  # failure).
-  schedule:
-    - cron: '17 8 * * *'
-    - cron: '47 9 * * *'
-    - cron: '17 11 * * *'
-  workflow_dispatch: # also builds the release packages
+  workflow_dispatch: # upstream multi-platform workflow kept manual-only on this Android Offline fork
     inputs:
       nightly:
         description: "Make the nightly build now (from master's newest commit, whatever its checks say), as the schedule does; the other inputs are not used"

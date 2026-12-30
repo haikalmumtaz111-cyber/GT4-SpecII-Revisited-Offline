@@ -31,6 +31,7 @@
 
 #include "gt4r/app/app.h"
 #include "gt4r/app/car_picker.h"
+#include "gt4r/app/offline_ai.h"
 #include "gt4r/app/page.h"
 #include "gt4r/app/rspec_face.h"
 #include "gt4r/app/race_common.h"
@@ -605,7 +606,10 @@ private:
         }
         if (e.kind == Kind::Event || e.kind == Kind::Arcade) day_rows(r, e.course, day_, [this](DayChoice d) { day_ = d, keep(); });
         const bool smart = !prologue_ && (e.kind == Kind::Arcade || (e.kind == Kind::Event && e.grid > 1 && !alone_));
-        if (smart) smart_row(r, smart_, [this](SmartChoice s) { smart_ = s, keep(); });
+        if (smart) {
+            smart_row(r, smart_, [this](SmartChoice s) { smart_ = s, keep(); });
+            offline_ai::add_rows(r, app_.config(), [this] { app_.save_config(); });
+        }
         r.action("Start", "", "start the race", [this, smart] { begin(smart ? smart_ : SmartChoice{}, [this] { start(app_); }); });
     }
     void smart_row(PageRows& r, SmartChoice now, std::function<void(SmartChoice)> set) {
@@ -770,7 +774,10 @@ private:
             }
         }
         r.action("Save as...", custom_.name, "keep it under a name", [this] { go_ = [this] { ask_name(); }; });
-        if (!custom_.opponents.empty()) smart_row(r, custom_.smart, [this](SmartChoice s) { custom_.smart = s, keep_custom(); });
+        if (!custom_.opponents.empty()) {
+            smart_row(r, custom_.smart, [this](SmartChoice s) { custom_.smart = s, keep_custom(); });
+            offline_ai::add_rows(r, app_.config(), [this] { app_.save_config(); });
+        }
         r.action("Start", "", "start the race", [this] { begin(custom_.opponents.empty() ? SmartChoice{} : custom_.smart, [this] { start_custom(app_); }); });
     }
     std::string paint_name(const PickedCar& c) {
