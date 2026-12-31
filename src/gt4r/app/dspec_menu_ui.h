@@ -91,13 +91,14 @@ private:
     SDL_Renderer* renderer_ = nullptr;
     Tex title_bg_{};
     Tex gt4_logo_{};
-    Tex hero_bg_{};
+    Tex arcade_bg_{};
     Tex card_garage_{};
     Tex card_single_{};
     Tex card_timetrial_{};
     Tex card_2p_{};
     Tex card_online_{};
-    Tex category_base_{};
+    Tex category_bg_{};
+    Tex category_wings_{};
 
     // Interactive state & cached hitboxes from last render
     PageKind last_page_ = PageKind::None;
@@ -114,7 +115,6 @@ private:
 
     std::array<std::array<SDL_FPoint, 6>, 4> cat_polys_{};
     std::array<int, 4> cat_poly_counts_{};
-    gt3r::UiRect cat_back_pill_{};
 
     GarageHop hop_ = GarageHop::None;
     int hop_frames_ = 0;

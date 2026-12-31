@@ -365,8 +365,8 @@ private:
         case 21: return dspec::tr("Tracks, cars & UI", "Trek, mobil & UI");
         case 20: return dspec::tr("Display, audio & AI", "Layar, audio & AI");
         case 8: return dspec::tr("Touch & gamepad", "Sentuh & stik");
-        case 9: return dspec::tr("Memory cards", "Data save");
-        case 30: return dspec::tr("Custom events", "Buat event");
+        case 9: return dspec::tr("Memory cards", "Kartu memori");
+        case 30: return dspec::tr("Custom events", "Balap kustom");
         case 28: return dspec::tr("LAN & online", "Lobi LAN & online");
         case 27: return dspec::tr("Car specs", "Spek mobil");
         case 22: return dspec::tr("Garage & credits", "Garasi & kredit");
@@ -512,7 +512,7 @@ private:
 
         const DiscInfo& d = app.disc()->info();
         const gt3r::UiRect& S = ui.safe();
-        dspec::draw_top_bar(app, ui, "GT4 D-SPEC 7", d.description, false);
+        dspec::draw_top_bar(app, ui, dspec::tr("HUB", "BERANDA"), d.description, false);
 
         // Quiet, restrained upper-left brand mark — upper 60% of the viewport stays open for the GT3 hero cars!
         const float lx = S.x + 22.0f;
