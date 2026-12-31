@@ -977,15 +977,37 @@ private:
                                 vfs_ && vfs_->exists("mpeg/main/start_game.png");
         const bool dark_category = gt7_dark && project_ && project_->name() == "arcade" && page_ == "CategoryRoot" &&
                                    gt3r::texture_pack::current_pack() && gt3r::texture_pack::current_pack()->contains(0x87fed204730b62b0ULL);
+        const bool dark_gameroot = gt7_dark && project_ && project_->name() == "arcade" && page_ == "GameRoot" &&
+                                   vfs_ && vfs_->exists("mpeg/main/start_game.png");
 
         bool draw_map_pill = false;
         bool force_dark_shadow = false;
-        if (dark_title && live_w && live_w->parent_widget() && live_w->parent_widget()->name == "SpecII") {
-            if (live_w->name == "bg") {
-                base = Rgba{240, 244, 252, 255};
+        if (dark_title && live_w) {
+            if (live_w->parent_widget() && live_w->parent_widget()->name == "SpecII") {
+                if (live_w->name == "bg") {
+                    base = Rgba{240, 244, 252, 255};
+                    force_dark_shadow = true;
+                } else if (live_w->name.rfind("glow", 0) == 0) {
+                    base = Rgba{0, 0, 0, 255};
+                }
+            } else {
+                // Lift unselected Title menu rows (Arcade Mode, GT Mode, Leaderboards, Replay Theater, D-Spec 7 Settings) & Version.
+                bool in_start = false;
+                for (const LiveWidget* up = live_w; up; up = up->parent_widget()) {
+                    if (up->name == "StartScroll") {
+                        in_start = true;
+                        break;
+                    }
+                }
+                if ((in_start || live_w->name == "Version") && std::max({base.r, base.g, base.b}) < 190) {
+                    base = Rgba{224, 232, 246, std::max<u8>(base.a, 215)};
+                    force_dark_shadow = true;
+                }
+            }
+        } else if (dark_gameroot && live_w) {
+            if (live_w->name == "label" && live_w->parent_widget() && live_w->parent_widget()->name == "GameRoot") {
+                base = Rgba{244, 247, 252, 245};
                 force_dark_shadow = true;
-            } else if (live_w->name.rfind("glow", 0) == 0) {
-                base = Rgba{0, 0, 0, 255};
             }
         } else if (dark_category && live_w) {
             const bool is_center_title = live_w->name == "GameName" ||
@@ -1124,6 +1146,8 @@ private:
                                 vfs_ && vfs_->exists("mpeg/main/start_game.png");
         const bool dark_category = gt7_dark && project_ && project_->name() == "arcade" && page_ == "CategoryRoot" &&
                                    gt3r::texture_pack::current_pack() && gt3r::texture_pack::current_pack()->contains(0x87fed204730b62b0ULL);
+        const bool dark_course = gt7_dark && project_ && project_->name() == "arcade" && page_ == "CourseRoot" &&
+                                 vfs_ && vfs_->exists("mpeg/main/start_game.png");
 
         bool map_notice = false;
         if (page_ == "TopRoot")
@@ -1159,6 +1183,11 @@ private:
             (notice_parent->name == "RealCircle" || notice_parent->name == "CityCircle" ||
              notice_parent->name == "DirtCircle" || notice_parent->name == "RoadCircle")) {
             widget_opacity = 0.92f;
+        }
+        // Dark Arcade Course Select: soften the harsh 4:3 movie cutout bars so the preview reads cleanly full-screen.
+        if (dark_course && (live.name == "hidemovie0" || live.name == "hidemovie1" ||
+                            live.name == "hidemovie2" || live.name == "hidemovie3")) {
+            widget_opacity *= 0.20f;
         }
         opacity *= widget_opacity;
         if (opacity <= 0) return;
