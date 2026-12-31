@@ -75,6 +75,8 @@
 #include "gt4r/race/replay_script.h"
 #include "gt4r/race/replay_start.h"
 #include "gt4r/race/replay_view.h"
+#include "gt4r/race/fpv_drone_camera.h"
+#include "gt4r/app/dspec_ui.h"
 #include "gt4r/race/race_recording.h"
 #include "gt4r/race/recorded_race.h"
 #include "gt4r/save/game_data.h"
@@ -3262,6 +3264,9 @@ public:
         replay_focus_ = 0, view_pad_ = {}, mode_time_ = -1, music_off_ = false, view_time_ = 0, name_time_ = -1;
         if (view_.style() == race::ReplayStyle::Dive) begin_dive();
         replay_camera_.set_zoom(1);
+        fpv_mode_ = race::FpvDroneMode::Off;
+        fpv_drone_.reset();
+        fpv_drone_.set_zoom(1);
         quiet_narration();
         narration_asked_ = false; // (asked at the run's START: free_run_start)
     }
@@ -3339,6 +3344,9 @@ public:
         view_time_ += step_length() / float(view_.speed());
         if (mode_time_ >= 0) mode_time_ += step_length() / float(view_.speed());
         if (name_time_ >= 0) name_time_ += step_length() / float(view_.speed());
+        const bool tv_before = !view_.ride_on() && view_.style() != race::ReplayStyle::Dive;
+        const bool r1_tv = tv_before && view_pad_.r1;
+        const bool l1_tv = tv_before && view_pad_.l1;
         const race::ReplayView::Events e = view_.step(view_pad_);
         view_pad_ = {false, false, false, false, false, false, false, false, false, false, view_pad_.left_held, view_pad_.right_held, view_pad_.triangle_held};
         auto say = [&](const char* word) { mode_word_ = word, mode_time_ = 0; };
@@ -3367,12 +3375,49 @@ public:
             say(music_off_ ? "ReplayModeBGMOff" : "ReplayModeBGMOn");
         }
         if (e.select_car != 0) select_replay_car(cars, e.select_car);
+        // GT4 D-Spec 7: R1 cycles Universal FPV Cinema Drone modes while in Replay TV view (L1 returns to Track TV).
+        if (!view_.ride_on() && view_.style() != race::ReplayStyle::Dive) {
+            auto announce_fpv = [&](race::FpvDroneMode m) {
+                switch (m) {
+                case race::FpvDroneMode::Cinema: say("DSPEC_FPV_CINEMA"); break;
+                case race::FpvDroneMode::LowRolling: say("DSPEC_FPV_LOW"); break;
+                case race::FpvDroneMode::Orbit360: say("DSPEC_FPV_ORBIT"); break;
+                default: say("DSPEC_FPV_OFF"); break;
+                }
+            };
+            if (r1_tv) {
+                const race::FpvDroneMode prev = fpv_mode_;
+                fpv_mode_ = static_cast<race::FpvDroneMode>((static_cast<int>(fpv_mode_) + 1) % 4);
+                if (prev == race::FpvDroneMode::Off || fpv_mode_ == race::FpvDroneMode::Off) {
+                    view_cut_ = true;
+                    clear_dissolve();
+                    fpv_drone_.reset();
+                    replay_camera_.reset();
+                }
+                announce_fpv(fpv_mode_);
+            } else if (l1_tv && fpv_mode_ != race::FpvDroneMode::Off) {
+                fpv_mode_ = race::FpvDroneMode::Off;
+                view_cut_ = true;
+                clear_dissolve();
+                fpv_drone_.reset();
+                replay_camera_.reset();
+                announce_fpv(fpv_mode_);
+            }
+        }
         replay_camera_.set_zoom(view_.zoom());
+        fpv_drone_.set_zoom(view_.zoom());
         if (e.view || e.style) view_cut_ = true;
-        if (e.style || (e.view && !view_.ride_on())) replay_camera_.reset();
+        if (e.style || (e.view && !view_.ride_on())) {
+            replay_camera_.reset();
+            fpv_drone_.reset();
+        }
         step_music();
         dive_asked_ = e.director || (e.style && view_.style() == race::ReplayStyle::Dive);
-        if (e.style && view_.style() == race::ReplayStyle::Dive) begin_dive();
+        if (e.style && view_.style() == race::ReplayStyle::Dive) {
+            fpv_mode_ = race::FpvDroneMode::Off;
+            fpv_drone_.reset();
+            begin_dive();
+        }
     }
     // The music's caption shows (a replay, from 7.2 s to 17.6).
     static constexpr float kCaptionStart = 7.2f, kCaptionEnd = 17.6f;
@@ -3461,6 +3506,7 @@ public:
         camera_.reset(cars[replay_focus_]);
         camera_prev_ = camera_;
         replay_camera_.reset();
+        fpv_drone_.reset();
         view_cut_ = true;
     }
     bool replaying() const { return replaying_ && !page_replay_; } // (not the replay behind a license test's page)
@@ -3696,7 +3742,11 @@ public:
             // The playback mode's plate (0x39F018): in over 0.25 s, 3 s, out over 0.25 s.
             const float t = mode_time_;
             h.mode_opacity = std::clamp(std::min(t / 0.25f, (3.5f - t) / 0.25f), 0.0f, 1.0f);
-            h.mode_text = hud.word(mode_word_);
+            if (mode_word_ == "DSPEC_FPV_CINEMA") h.mode_text = dspec::tr("FPV Drone: Cinema", "Drone FPV: Sinematik");
+            else if (mode_word_ == "DSPEC_FPV_LOW") h.mode_text = dspec::tr("FPV Drone: Low Rolling", "Drone FPV: Rendah");
+            else if (mode_word_ == "DSPEC_FPV_ORBIT") h.mode_text = dspec::tr("FPV Drone: 360 Orbit", "Drone FPV: Orbit 360");
+            else if (mode_word_ == "DSPEC_FPV_OFF") h.mode_text = dspec::tr("Replay TV Cameras", "Kamera TV Replay");
+            else h.mode_text = hud.word(mode_word_);
         }
         h.cars.clear();
         h.car_colors.clear();
@@ -4445,8 +4495,22 @@ public:
     // view their cuts leave alone: the camera still moves between steps with the cars, and no dissolve.
     void step_tv(const race::CarState& car, size_t index = 0) {
         const render::Mat4 body = world_->visual(index).body_matrix(car);
-        tv_valid_ = replay_camera_.pose(replay_script_, car, body, tv_pose_, [&](const render::Mat4& view) { return world_->nearest_depth(index, car, view); });
         const bool shown = pit_shows_ == PitView::None && !(viewing() && view_.ride_on());
+        if (viewing() && fpv_mode_ != race::FpvDroneMode::Off && !view_.ride_on() && view_.style() != race::ReplayStyle::Dive) {
+            const course::Runway* road = &world_->course().road();
+            const gt3r::race::Occluder* occ = &world_->course().occluder();
+            race::FpvDroneCamera::World w;
+            w.ground = [road](float x, float z, float from) -> std::optional<float> {
+                float y = 0;
+                return road->height_at(x, z, from, y) ? std::optional<float>(y) : std::nullopt;
+            };
+            w.blocked = [occ](const RVec& a, const RVec& b) { return !occ->empty() && occ->segment_blocked(a, b); };
+            tv_valid_ = fpv_drone_.step(fpv_mode_, car, body, step_length(), w, tv_pose_);
+            view_cut_ = view_cut_ || (shown && tv_valid_ != tv_prev_valid_);
+            step_dissolve();
+            return;
+        }
+        tv_valid_ = replay_camera_.pose(replay_script_, car, body, tv_pose_, [&](const render::Mat4& view) { return world_->nearest_depth(index, car, view); });
         view_cut_ = view_cut_ || (shown && (replay_camera_.cut() || tv_valid_ != tv_prev_valid_));
         if (const float d = replay_camera_.cut_dissolve(); d > 0 && shown) begin_dissolve(int(std::lround(d * float(steps_a_second()))));
         step_dissolve();
@@ -4525,7 +4589,7 @@ public:
         // (A scenic shot too is focused on the screen's car, behind it or not: 0x37C800.)
         if (posed && pose.depth_of_field) pose.focus = std::max(std::clamp(world_->nearest_depth(f, me, pose.view) + 0.7f, 0.001f, 100000.0f), race::least_focus(pose.fov * 57.29578f));
         // (Cross leaves a replay's start shots for the car's own cameras: 0x374630.)
-        posed = posed || (start_camera_.active() && !(viewing() && view_.ride_on()) && start_camera_.pose(pose, &body, grid_place(f)));
+        posed = posed || (start_camera_.active() && !(viewing() && (view_.ride_on() || fpv_mode_ != race::FpvDroneMode::Off)) && start_camera_.pose(pose, &body, grid_place(f)));
         // A license test's staff at the stopping place: their own cameras (RaceLicense virtual 139, 0x4096F8); a test failed by
         // its rules: the camera circling the car.
         if (!posed && !replaying_ && !demonstrating() && !menu_scene_) posed = world_->license_camera(pose, before_);
@@ -5084,6 +5148,8 @@ private:
     race::DriveCamera camera_;
     race::ReplayScript replay_script_;
     race::ReplayCamera replay_camera_;
+    race::FpvDroneCamera fpv_drone_;
+    race::FpvDroneMode fpv_mode_ = race::FpvDroneMode::Off;
     race::ViewPose tv_pose_;
     race::ReplayEffectSettings effect_settings_;
     race::ReplayView view_; // watching a replay
@@ -5357,7 +5423,7 @@ private:
     X(split_prev_) X(split_first_) X(split_through_) X(session_best_) X(event_steps_) X(event_lap_) X(split_steps_) X(lead_gap_steps_)  \
     X(gap_line_steps_) X(license_line_ms_) X(machine_line_) X(machine_speed_) X(event_gap_ms_) X(event_gap_car_) X(event_to_best_)     \
     X(split_index_) X(split_ms_) X(split_timed_) X(split_gap_ms_) X(split_gap_car_) X(split_to_best_) X(lead_gap_ms_) X(lead_gap_car_) \
-    X(gear_shown_) X(gear_flash_) X(camera_) X(camera_prev_) X(start_camera_) X(start_prev_) X(replay_camera_) X(tv_pose_) X(tv_prev_)  \
+    X(gear_shown_) X(gear_flash_) X(camera_) X(camera_prev_) X(start_camera_) X(start_prev_) X(replay_camera_) X(fpv_drone_) X(fpv_mode_) X(tv_pose_) X(tv_prev_)  \
     X(tv_valid_) X(tv_prev_valid_) X(view_cut_) X(dive_clock_) X(dive_asked_) X(music_time_) X(music_before_) X(view_time_)            \
     X(mode_time_) X(name_time_) X(mode_word_) X(pit_shows_) X(pit_cut_) X(replay_sounded_) X(ghost_prev_) X(ghost_now_)                \
     X(fail_orbit_deg_) X(fail_orbit_prev_)
