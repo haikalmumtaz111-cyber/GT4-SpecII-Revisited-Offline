@@ -45,8 +45,14 @@ public:
     // True when D-Spec 7 native HD UI owns rendering and input for the current menu page.
     bool active(menu::Runtime* rt, bool player) const;
 
-    // Advances the Arcade -> GT Mode Garage -> Arcade hop state machine (runs every frame).
+    // Advances the Arcade -> GT Mode Garage / Online -> Arcade hop state machine (runs every frame).
     void step_garage_hop(App& app, menu::Runtime& rt);
+
+    // Advances smooth dip-to-black outgoing/incoming menu page transitions (runs every frame).
+    void tick_transition(App& app, menu::Runtime& rt, float dt, bool player);
+
+    // Draws the smooth black fade overlay when transitioning between non-faded menu pages.
+    void render_fade(gt3r::Ui& ui) const;
 
     // Handles pad & pointer input when active(). Returns Action::LeaveForHub if Hub pill was clicked.
     Action update(App& app, menu::Runtime& rt, const gt3r::MenuInput& m, bool keys_on);
@@ -56,7 +62,13 @@ public:
 
 private:
     enum class PageKind { None, TopRoot, GameRoot, CategoryRoot };
-    enum class GarageHop { None, ToGtMode, OpeningGarage, InGarage, ReturnArcade };
+    enum class GarageHop { None, ToGtMode, OpeningGarage, InGarage, ReturnArcade, InOnline };
+
+    struct PendingNav {
+        bool active = false;
+        float alpha = 0.0f;
+        int key = 0; // menu::Key cast to int
+    };
 
     struct Tex {
         SDL_Texture* tex = nullptr;
@@ -67,6 +79,7 @@ private:
     PageKind page_kind(menu::Runtime* rt, bool player) const;
     void ensure_renderer(SDL_Renderer* r);
     const Tex& load_tex(Tex& slot, const unsigned char* bytes, std::size_t size);
+    void begin_fade_nav(int key);
 
     // Drawing helpers
     void draw_cover(SDL_Renderer* r, const Tex& t, float x, float y, float w, float h, uint8_t alpha = 255) const;
@@ -102,8 +115,10 @@ private:
 
     // Interactive state & cached hitboxes from last render
     PageKind last_page_ = PageKind::None;
-    int game_sel_ = 1; // 0=Garage, 1=SingleRace, 2=TimeTrial, 3=2P, 4=Online
-    int cat_sel_ = 0;  // 0=Real(World), 1=Road(Original), 2=City, 3=Dirt
+    int game_sel_ = 1;        // 0=Garage, 1=SingleRace, 2=TimeTrial, 3=2P, 4=Online
+    int last_game_sel_ = 1;   // Preserves selected Arcade card when returning from Category/Online
+    int last_arcade_mode_ = 1; // 1=SingleRace, 2=TimeTrial, 3=2P (fallback for CategoryRoot title)
+    int cat_sel_ = 0;         // 0=Real(World), 1=Road(Original), 2=City, 3=Dirt
     int top_scroll_ = 0;
 
     gt3r::HitList top_hits_;
@@ -118,6 +133,11 @@ private:
 
     GarageHop hop_ = GarageHop::None;
     int hop_frames_ = 0;
+    bool hop_mask_black_ = false;
+
+    PendingNav pending_{};
+    float fade_in_alpha_ = 0.0f;
+    std::string last_page_key_;
 };
 
 } // namespace gt4r

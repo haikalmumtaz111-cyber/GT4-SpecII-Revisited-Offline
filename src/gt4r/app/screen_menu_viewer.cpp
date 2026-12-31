@@ -658,8 +658,11 @@ private:
             const bool keys_on = !loading_ || !loading_->active();
             // Select does the same as the button (where the page's scripts do nothing with it).
             if (player_ && keys_on && m.pressed(PadButton::Select) && select_is_ours()) return use_button(app);
-            // GT4 D-Spec 7 native HD UI: Garage hop state machine + custom input on TopRoot / GameRoot / CategoryRoot.
-            if (player_) dspec_menu_.step_garage_hop(app, *runtime_);
+            // GT4 D-Spec 7 native HD UI: Garage/Online hop state machine + smooth fade transitions + custom input.
+            if (player_) {
+                dspec_menu_.step_garage_hop(app, *runtime_);
+                dspec_menu_.tick_transition(app, *runtime_, float(dt), player_);
+            }
             const bool dspec_custom = dspec_menu_.active(runtime_.get(), player_) && keys_on;
             // The Options' tiles as ours (app/options_tiles.h), before the keys reach the page.
             if (player_) options_tiles_.tidy(*runtime_);
@@ -902,6 +905,7 @@ private:
             dspec_menu_.render(*app_, *runtime_, ui);
             if (const float cover = runtime_->fade_cover(); cover > 0)
                 ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, u8(std::clamp(cover, 0.0f, 1.0f) * 255.0f)});
+            dspec_menu_.render_fade(ui);
             if (loading_) loading_->draw(x, scale, side);
             suspend_prompt_.render(ui);
             return;
@@ -998,6 +1002,7 @@ private:
                 }
             }
             if (const float cover = runtime_->fade_cover(); cover > 0) ui.fill(x - side * scale, 0, across * scale, 480 * scale, Color{0, 0, 0, u8(std::clamp(cover, 0.0f, 1.0f) * 255.0f)});
+            if (player_) dspec_menu_.render_fade(ui);
             if (loading_) loading_->draw(x, scale, side);
         }
         // What the scripts did, beside the page (the game itself: only what stopped them).

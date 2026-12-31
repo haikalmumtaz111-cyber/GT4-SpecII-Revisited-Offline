@@ -157,7 +157,7 @@ constexpr TitleEntryMeta kTitleMeta[] = {
      "Daftar kreator Gran Turismo 4 & Spec II."},
     {"ModCredit", "MOD CREDITS", "KREDIT MOD",
      "GT4 Spec II & community mod contributors.",
-     "Daftar kontributor mod GT4 Spec II."},
+     "Kontributor mod GT4 Spec II."},
 };
 
 std::pair<std::string, std::string> title_row_copy(Runtime& rt, const LiveWidget& page, const LiveWidget& row) {
@@ -200,6 +200,17 @@ void draw_home_icon(SDL_Renderer* r, float x, float y, float s, Color c) {
     SDL_RenderLine(r, x + 2.5f, y + s * 0.44f, x + 2.5f, y + s - 1.0f);
     SDL_RenderLine(r, x + s - 2.5f, y + s * 0.44f, x + s - 2.5f, y + s - 1.0f);
     SDL_RenderLine(r, x + 2.5f, y + s - 1.0f, x + s - 2.5f, y + s - 1.0f);
+}
+
+void draw_chevron_right(SDL_Renderer* r, float cx, float cy, float sz, Color c) {
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+    const float x0 = cx - sz * 0.55f;
+    const float x1 = cx + sz * 0.45f;
+    for (float ox : {0.0f, 0.7f}) {
+        SDL_RenderLine(r, x0 + ox, cy - sz, x1 + ox, cy);
+        SDL_RenderLine(r, x1 + ox, cy, x0 + ox, cy + sz);
+    }
 }
 
 bool scripts_accepting_input(Runtime& rt) {
@@ -431,11 +442,33 @@ void DspecMenuUi::start_garage_hop(App& app, Runtime& rt) {
 }
 
 void DspecMenuUi::step_garage_hop(App& app, Runtime& rt) {
+    hop_mask_black_ = false;
     if (hop_ == GarageHop::None || rt.finished() || !rt.project()) return;
     ++hop_frames_;
     const std::string proj = rt.project()->name();
     LiveWidget* page = rt.current_page();
     const std::string pname = page ? page->name : std::string();
+
+    auto hop_top_to_arcade = [&](int target_slot) {
+        hop_mask_black_ = true;
+        if (!scripts_accepting_input(rt)) return;
+        if (auto box = title_select_box(*page)) {
+            const auto rows = select_rows_of(*box);
+            for (size_t i = 0; i < rows.size(); ++i) {
+                if (rows[i]->name == "Arcade") {
+                    menu::widget_set_index(rt, *box, int(i), true);
+                    rt.set_focus(*page, rows[i]);
+                    break;
+                }
+            }
+        }
+        rt.key(menu::Key::Accept);
+        hop_ = GarageHop::None;
+        hop_mask_black_ = false;
+        game_sel_ = target_slot;
+        last_game_sel_ = target_slot;
+        fade_in_alpha_ = 1.0f;
+    };
 
     if (hop_ == GarageHop::ToGtMode) {
         if (hop_frames_ > 360) {
@@ -483,25 +516,84 @@ void DspecMenuUi::step_garage_hop(App& app, Runtime& rt) {
             hop_ = GarageHop::None;
             return;
         }
-        if (proj == "arcade" && pname == "TopRoot" && scripts_accepting_input(rt)) {
-            if (auto box = title_select_box(*page)) {
-                const auto rows = select_rows_of(*box);
-                for (size_t i = 0; i < rows.size(); ++i) {
-                    if (rows[i]->name == "Arcade") {
-                        menu::widget_set_index(rt, *box, int(i), true);
-                        rt.set_focus(*page, rows[i]);
-                        break;
-                    }
-                }
-            }
-            rt.key(menu::Key::Accept);
-            hop_ = GarageHop::None;
-            game_sel_ = 0;
+        if (proj == "arcade" && pname == "TopRoot") {
+            hop_top_to_arcade(0);
         } else if (proj == "arcade" && pname == "GameRoot") {
             hop_ = GarageHop::None;
             game_sel_ = 0;
+            last_game_sel_ = 0;
+        }
+    } else if (hop_ == GarageHop::InOnline) {
+        if (proj == "arcade" && pname == "TopRoot") {
+            hop_top_to_arcade(4);
+        } else if (proj == "arcade" && pname == "GameRoot" && hop_frames_ > 120) {
+            // Cancelled or failed before leaving GameRoot
+            hop_ = GarageHop::None;
         }
     }
+}
+
+void DspecMenuUi::begin_fade_nav(int key) {
+    if (pending_.active) return;
+    pending_.active = true;
+    pending_.alpha = 0.0f;
+    pending_.key = key;
+}
+
+void DspecMenuUi::tick_transition(App& /*app*/, Runtime& rt, float dt, bool player) {
+    dt = std::clamp(dt, 0.0f, 0.05f);
+    if (!player || !dspec::gt7_theme()) {
+        pending_ = {};
+        fade_in_alpha_ = 0.0f;
+        last_page_key_.clear();
+        return;
+    }
+
+    std::string page_key;
+    if (!rt.finished() && rt.project()) {
+        if (const LiveWidget* page = rt.current_page()) {
+            page_key = rt.project()->name() + "::" + page->name;
+        }
+    }
+
+    if (pending_.active) {
+        if (rt.finished() || !rt.project() || !rt.current_page()) {
+            pending_.active = false;
+            pending_.alpha = 0.0f;
+        } else {
+            pending_.alpha = std::min(1.0f, pending_.alpha + dt * 9.5f); // ~105ms dip to black
+            if (pending_.alpha >= 1.0f) {
+                const auto k = static_cast<menu::Key>(pending_.key);
+                pending_.active = false;
+                pending_.alpha = 0.0f;
+                fade_in_alpha_ = 1.0f;
+                rt.key(k);
+            }
+        }
+    } else {
+        if (!last_page_key_.empty() && !page_key.empty() && page_key != last_page_key_) {
+            // Trigger automatic smooth fade-in only when GT4's own MColorTransition isn't already covering the screen
+            if (rt.fade_cover() < 0.35f) {
+                fade_in_alpha_ = std::max(fade_in_alpha_, 0.96f);
+            }
+        }
+        if (fade_in_alpha_ > 0.0f) {
+            if (rt.fade_cover() <= 0.05f) {
+                fade_in_alpha_ = std::max(0.0f, fade_in_alpha_ - dt * 4.6f); // ~215ms smooth reveal
+            }
+        }
+    }
+
+    if (!page_key.empty()) last_page_key_ = page_key;
+}
+
+void DspecMenuUi::render_fade(Ui& ui) const {
+    float a = hop_mask_black_ ? 1.0f : (pending_.active ? pending_.alpha : fade_in_alpha_);
+    a = std::clamp(a, 0.0f, 1.0f);
+    if (a <= 0.005f) return;
+    // Smoothstep curve for cinematic fade-out and fade-in
+    const float eased = a * a * (3.0f - 2.0f * a);
+    ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, u8(std::clamp(eased, 0.0f, 1.0f) * 255.0f)});
 }
 
 DspecMenuUi::Action DspecMenuUi::update(App& app, Runtime& rt, const MenuInput& m, bool keys_on) {
@@ -514,13 +606,22 @@ DspecMenuUi::Action DspecMenuUi::update(App& app, Runtime& rt, const MenuInput& 
     if (!page) return Action::None;
 
     if (kind != last_page_) {
+        const PageKind prev = last_page_;
         last_page_ = kind;
         if (kind == PageKind::GameRoot) {
             const auto cards = resolve_game_cards(*page);
-            const auto foc = page->focus.lock();
-            game_sel_ = 1;
-            for (int s = 1; s <= 4; ++s)
-                if (foc && cards[static_cast<std::size_t>(s)] == foc) game_sel_ = s;
+            if (prev == PageKind::CategoryRoot || prev == PageKind::None) {
+                game_sel_ = std::clamp(last_game_sel_, 0, 4);
+                if (game_sel_ >= 1 && cards[static_cast<std::size_t>(game_sel_)]) {
+                    rt.set_focus(*page, cards[static_cast<std::size_t>(game_sel_)]);
+                }
+            } else {
+                const auto foc = page->focus.lock();
+                game_sel_ = 1;
+                for (int s = 1; s <= 4; ++s)
+                    if (foc && cards[static_cast<std::size_t>(s)] == foc) game_sel_ = s;
+                last_game_sel_ = game_sel_;
+            }
         } else if (kind == PageKind::CategoryRoot) {
             const auto wings = resolve_category_wings(*page);
             const auto foc = page->focus.lock();
@@ -529,6 +630,8 @@ DspecMenuUi::Action DspecMenuUi::update(App& app, Runtime& rt, const MenuInput& 
                 if (foc && wings[static_cast<std::size_t>(s)] == foc) cat_sel_ = s;
         }
     }
+
+    if (pending_.active) return Action::None;
 
     switch (kind) {
     case PageKind::TopRoot: return update_top(app, rt, *page, m, keys_on);
@@ -542,6 +645,21 @@ DspecMenuUi::Action DspecMenuUi::update_top(App& app, Runtime& rt, LiveWidget& p
     const auto box = title_select_box(page);
     const auto rows = box ? select_rows_of(*box) : std::vector<std::shared_ptr<LiveWidget>>{};
     const bool ready = keys_on && scripts_accepting_input(rt);
+
+    auto accept_selected = [&]() {
+        if (!box || rows.empty()) {
+            rt.key(menu::Key::Accept);
+            return;
+        }
+        const int idx = std::clamp(box->index(), 0, int(rows.size()) - 1);
+        const std::string& rname = rows[static_cast<std::size_t>(idx)]->name;
+        // Pages without native MColorTransition get a crisp dip-to-black transition
+        if (rname == "Arcade" || rname == "Leaderboards") {
+            begin_fade_nav(int(menu::Key::Accept));
+        } else {
+            rt.key(menu::Key::Accept);
+        }
+    };
 
     for (const PointerInput::Action& a : app.pointer()) {
         if (a.kind == PointerInput::Action::Kind::Click && top_hub_pill_.w > 0 && top_hub_pill_.contains(a.x, a.y)) {
@@ -557,7 +675,7 @@ DspecMenuUi::Action DspecMenuUi::update_top(App& app, Runtime& rt, LiveWidget& p
                     rt.set_focus(page, rows[static_cast<std::size_t>(idx)]);
                 }
                 if (a.kind == PointerInput::Action::Kind::Click) {
-                    if (!a.finger || was_selected) rt.key(menu::Key::Accept);
+                    if (!a.finger || was_selected) accept_selected();
                 }
             }
         }
@@ -567,8 +685,8 @@ DspecMenuUi::Action DspecMenuUi::update_top(App& app, Runtime& rt, LiveWidget& p
     const int dv = m.vertical();
     if (dv < 0) rt.key(menu::Key::Up);
     else if (dv > 0) rt.key(menu::Key::Down);
-    if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) rt.key(menu::Key::Accept);
-    else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square)) rt.key(menu::Key::Cancel);
+    if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) accept_selected();
+    else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square) || m.pressed(PadButton::Circle)) rt.key(menu::Key::Cancel);
     return Action::None;
 }
 
@@ -580,6 +698,7 @@ DspecMenuUi::Action DspecMenuUi::update_game(App& app, Runtime& rt, LiveWidget& 
         next = std::clamp(next, 0, 4);
         if (next == game_sel_) return;
         game_sel_ = next;
+        last_game_sel_ = next;
         if (next >= 1 && cards[static_cast<std::size_t>(next)]) {
             rt.set_focus(page, cards[static_cast<std::size_t>(next)]);
         }
@@ -587,13 +706,22 @@ DspecMenuUi::Action DspecMenuUi::update_game(App& app, Runtime& rt, LiveWidget& 
     };
 
     auto activate_card = [&](int slot) {
+        last_game_sel_ = slot;
         if (slot == 0) {
             start_garage_hop(app, rt);
             return;
         }
         if (slot >= 1 && slot <= 4 && cards[static_cast<std::size_t>(slot)]) {
             rt.set_focus(page, cards[static_cast<std::size_t>(slot)]);
-            rt.key(menu::Key::Accept);
+            if (slot == 4) {
+                // Online Battle switches projects with native fade; mark hop so exit returns to Arcade Mode
+                hop_ = GarageHop::InOnline;
+                hop_frames_ = 0;
+                rt.key(menu::Key::Accept);
+            } else {
+                last_arcade_mode_ = slot; // 1=SingleRace, 2=TimeTrial, 3=SplitBattle
+                begin_fade_nav(int(menu::Key::Accept));
+            }
         }
     };
 
@@ -605,7 +733,7 @@ DspecMenuUi::Action DspecMenuUi::update_game(App& app, Runtime& rt, LiveWidget& 
                 return Action::None;
             }
             if (ready && game_main_menu_btn_.w > 0 && game_main_menu_btn_.contains(a.x, a.y)) {
-                rt.key(menu::Key::Cancel);
+                begin_fade_nav(int(menu::Key::Cancel));
                 return Action::None;
             }
         }
@@ -620,7 +748,7 @@ DspecMenuUi::Action DspecMenuUi::update_game(App& app, Runtime& rt, LiveWidget& 
                 }
             }
         } else if (a.kind == PointerInput::Action::Kind::Back) {
-            rt.key(menu::Key::Cancel);
+            begin_fade_nav(int(menu::Key::Cancel));
         }
     }
 
@@ -649,8 +777,8 @@ DspecMenuUi::Action DspecMenuUi::update_game(App& app, Runtime& rt, LiveWidget& 
     }
     if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) {
         activate_card(game_sel_);
-    } else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square)) {
-        rt.key(menu::Key::Cancel);
+    } else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square) || m.pressed(PadButton::Circle)) {
+        begin_fade_nav(int(menu::Key::Cancel));
     }
     return Action::None;
 }
@@ -670,7 +798,7 @@ DspecMenuUi::Action DspecMenuUi::update_category(App& app, Runtime& rt, LiveWidg
     auto activate_wing = [&](int idx) {
         if (idx >= 0 && idx < 4 && wings[static_cast<std::size_t>(idx)]) {
             rt.set_focus(page, wings[static_cast<std::size_t>(idx)]);
-            rt.key(menu::Key::Accept);
+            begin_fade_nav(int(menu::Key::Accept));
         }
     };
 
@@ -693,7 +821,7 @@ DspecMenuUi::Action DspecMenuUi::update_category(App& app, Runtime& rt, LiveWidg
                 }
             }
         } else if (a.kind == PointerInput::Action::Kind::Back) {
-            rt.key(menu::Key::Cancel);
+            begin_fade_nav(int(menu::Key::Cancel));
         }
     }
 
@@ -707,8 +835,8 @@ DspecMenuUi::Action DspecMenuUi::update_category(App& app, Runtime& rt, LiveWidg
 
     if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) {
         activate_wing(cat_sel_);
-    } else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square)) {
-        rt.key(menu::Key::Cancel);
+    } else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square) || m.pressed(PadButton::Circle)) {
+        begin_fade_nav(int(menu::Key::Cancel));
     }
     return Action::None;
 }
@@ -733,16 +861,17 @@ void DspecMenuUi::render_top(App& app, Runtime& rt, LiveWidget& page, Ui& ui) {
     const UiRect& S = ui.safe();
     const bool touch = app.touch_ui();
 
-    // 1. Clean sunset twin white Porsche 911 GT3 RS full-bleed background
+    // 1. Sunset twin white Porsche 911 GT3 RS full-bleed background + subtle left atmospheric wash
     const Tex& bg = load_tex(title_bg_, dspec_art::kTitleBgPng, dspec_art::kTitleBgPng_size);
     draw_cover(r, bg, 0, 0, W, H, 255);
-    dspec::draw_grad_v(r, 0, 0, W, 34.0f, Color{10, 12, 16, 118}, Color{10, 12, 16, 0});
-    dspec::draw_grad_v(r, 0, H - 34.0f, W, 34.0f, Color{8, 10, 14, 0}, Color{8, 10, 14, 180});
+    dspec::draw_grad_h(r, 0, 0, std::min(W * 0.52f, 430.0f), H, Color{8, 10, 15, 136}, Color{8, 10, 15, 0});
+    dspec::draw_grad_v(r, 0, 0, W, 36.0f, Color{10, 12, 16, 122}, Color{10, 12, 16, 0});
+    dspec::draw_grad_v(r, 0, H - 38.0f, W, 38.0f, Color{8, 10, 14, 0}, Color{8, 10, 14, 185});
 
     // 2. Clean Top Frosted Bar (inset horizontally on touch devices to stay clear of L1/R1 buttons)
     constexpr float kTopH = 20.0f;
-    ui.fill(0, 0, W, kTopH, Color{24, 25, 29, 184});
-    ui.fill(0, kTopH - 1.0f, W, 1.0f, Color{255, 255, 255, 36});
+    ui.fill(0, 0, W, kTopH, Color{20, 22, 27, 192});
+    ui.fill(0, kTopH - 1.0f, W, 1.0f, Color{255, 255, 255, 38});
 
     const float edge_pad = touch ? 74.0f : 12.0f;
     const std::string hub_lbl = "HUB";
@@ -751,11 +880,11 @@ void DspecMenuUi::render_top(App& app, Runtime& rt, LiveWidget& page, Ui& ui) {
     float mx = 0, my = 0;
     const bool hub_hov = app.mouse_at(mx, my) && top_hub_pill_.contains(mx, my);
     ui.fill_round(top_hub_pill_.x, top_hub_pill_.y, top_hub_pill_.w, top_hub_pill_.h, 7.0f,
-                  hub_hov ? Color{240, 244, 252, 232} : Color{16, 20, 28, 165});
+                  hub_hov ? Color{240, 244, 252, 232} : Color{16, 20, 28, 172});
     ui.frame_round(top_hub_pill_.x, top_hub_pill_.y, top_hub_pill_.w, top_hub_pill_.h, 7.0f, 0.8f,
-                   hub_hov ? Color{255, 255, 255, 240} : Color{255, 255, 255, 76});
+                   hub_hov ? Color{255, 255, 255, 240} : Color{255, 255, 255, 82});
     ui.text_center_in(top_hub_pill_.x, top_hub_pill_.w, top_hub_pill_.y + 3.0f, hub_lbl,
-                      hub_hov ? Color{12, 14, 18, 255} : Color{236, 240, 248, 245});
+                      hub_hov ? Color{12, 14, 18, 255} : Color{238, 242, 248, 245});
     ui.touch_first(top_hub_pill_);
 
     ui.text_center(6.0f, dspec::tr("MAIN MENU", "MENU UTAMA"), Color{246, 248, 252, 245});
@@ -763,36 +892,30 @@ void DspecMenuUi::render_top(App& app, Runtime& rt, LiveWidget& page, Ui& ui) {
     const menu::GameState& g = rt.game();
     const u32 day = g.today >= menu::GameState::kFirstDay ? (g.today - menu::GameState::kFirstDay + 1) : 1;
     const std::string prof = (dspec::is_id() ? "HARI " : "DAY ") + std::to_string(day) + "  |  CR: " + format_commas(g.money);
-    ui.text_right(S.right() - edge_pad, 6.0f, prof, Color{232, 236, 244, 232});
+    ui.text_right(S.right() - edge_pad, 6.0f, prof, Color{232, 236, 244, 235});
 
-    // 3. Unified Luminous White GT4 + Matching Italic "D-Spec 7" Logo
-    const Tex& logo = load_tex(gt4_logo_, dspec_art::kGt4LogoPng, dspec_art::kGt4LogoPng_size);
-    const float logo_h = 114.0f;
-    const float logo_w = (logo.w > 0 && logo.h > 0) ? logo_h * (float(logo.w) / float(logo.h)) : 162.0f;
-    const float logo_x = (W - logo_w) * 0.5f;
-    const float logo_y = 26.0f;
-    if (logo.tex) {
-        const SDL_FRect dst{logo_x, logo_y, logo_w, logo_h};
-        SDL_SetTextureAlphaMod(logo.tex, 255);
-        SDL_RenderTexture(r, logo.tex, nullptr, &dst);
-    }
-
-    // 4. Sleek Center Frosted Glass Vertical Menu List (01..09)
+    // 3. Asymmetric Left-Side GT7 Glass Menu Panel (Opsi B v2: clear of D-Pad, uniform rows, right Porsche unobstructed)
     const auto box = title_select_box(page);
     const auto rows = box ? select_rows_of(*box) : std::vector<std::shared_ptr<LiveWidget>>{};
     const int n = int(rows.size());
     const int sel = (box && n > 0) ? std::clamp(box->index(), 0, n - 1) : 0;
 
     constexpr float kFootH = 18.0f;
-    const float panel_w = std::min(186.0f, S.w - 44.0f);
-    const float panel_x = (W - panel_w) * 0.5f;
-    const float panel_top = logo_y + logo_h + 10.0f;
-    const float max_panel_h = (H - kFootH - 10.0f) - panel_top;
-
-    constexpr float kRowH = 15.8f;
-    constexpr float kSelH = 31.5f;
+    constexpr float kDescH = 22.0f;
+    constexpr float kDescGap = 6.5f;
     constexpr float kPadY = 5.0f;
-    const int max_vis = std::max(4, std::min(n, int(std::floor((max_panel_h - kPadY * 2.0f - (kSelH - kRowH)) / kRowH))));
+
+    const float left_inset = touch ? (S.w > 700.0f ? 134.0f : 108.0f) : 34.0f;
+    const float panel_w = std::min(224.0f, std::max(178.0f, S.w * 0.31f));
+    const float panel_x = S.x + left_inset;
+
+    const float avail_top = kTopH + 26.0f;
+    const float avail_bot = H - kFootH - 10.0f;
+    const float max_panel_h = (avail_bot - kDescH - kDescGap) - avail_top;
+
+    // Uniform row height (zero accordion jump when scrolling) — fits all 8-9 entries without scroll
+    const float row_h = (n <= 8) ? 24.0f : std::max(19.0f, std::min(23.0f, (max_panel_h - kPadY * 2.0f) / float(std::max(1, n))));
+    const int max_vis = std::max(4, std::min(n, int(std::floor((max_panel_h - kPadY * 2.0f) / row_h))));
     if (n > max_vis) {
         if (sel < top_scroll_) top_scroll_ = sel;
         if (sel >= top_scroll_ + max_vis) top_scroll_ = sel - max_vis + 1;
@@ -801,63 +924,89 @@ void DspecMenuUi::render_top(App& app, Runtime& rt, LiveWidget& page, Ui& ui) {
         top_scroll_ = 0;
     }
 
-    const float panel_h = std::min(max_panel_h, kPadY * 2.0f + float(std::max(0, max_vis - 1)) * kRowH + (max_vis > 0 ? kSelH : 0.0f));
-    ui.fill_round(panel_x, panel_top, panel_w, panel_h, 6.0f, Color{18, 21, 27, 192});
-    dspec::draw_grad_v(r, panel_x + 1.0f, panel_top + 1.0f, panel_w - 2.0f, panel_h * 0.30f,
-                       Color{255, 255, 255, 14}, Color{255, 255, 255, 0});
-    ui.frame_round(panel_x, panel_top, panel_w, panel_h, 6.0f, 0.9f, Color{255, 255, 255, 54});
+    const float panel_h = kPadY * 2.0f + float(max_vis) * row_h;
+    const float block_h = panel_h + kDescGap + kDescH;
+    const float panel_top = std::max(avail_top, avail_top + ((avail_bot - avail_top) - block_h) * 0.42f);
 
+    // 4. Unified Luminous White GT4 + Matching Italic "D-Spec 7" Hero Logo in the right sunset sky above the hero Porsche
+    const Tex& logo = load_tex(gt4_logo_, dspec_art::kGt4LogoPng, dspec_art::kGt4LogoPng_size);
+    const float right_x0 = panel_x + panel_w + 16.0f;
+    const float right_x1 = S.right() - (touch ? 68.0f : 18.0f);
+    const float right_w = std::max(120.0f, right_x1 - right_x0);
+    const float logo_h = std::min(118.0f, right_w * 0.46f);
+    const float logo_w = (logo.w > 0 && logo.h > 0) ? logo_h * (float(logo.w) / float(logo.h)) : 168.0f;
+    const float logo_x = right_x0 + (right_w - logo_w) * 0.5f;
+    const float logo_y = 34.0f;
+    if (logo.tex) {
+        const SDL_FRect dst{logo_x, logo_y, logo_w, logo_h};
+        SDL_SetTextureAlphaMod(logo.tex, 255);
+        SDL_RenderTexture(r, logo.tex, nullptr, &dst);
+    }
+
+    // Draw Left Glass Panel
+    ui.fill_round(panel_x, panel_top, panel_w, panel_h, 4.0f, Color{14, 17, 23, 206});
+    dspec::draw_grad_v(r, panel_x + 1.0f, panel_top + 1.0f, panel_w - 2.0f, panel_h * 0.24f,
+                       Color{255, 255, 255, 16}, Color{255, 255, 255, 0});
+    ui.frame_round(panel_x, panel_top, panel_w, panel_h, 4.0f, 0.9f, Color{255, 255, 255, 52});
+
+    std::string active_desc;
     float ry = panel_top + kPadY;
     for (int k = 0; k < max_vis; ++k) {
         const int idx = top_scroll_ + k;
         const bool is_sel = (idx == sel);
-        const float rh = is_sel ? kSelH : kRowH;
-        const UiRect rr{panel_x + 2.0f, ry, panel_w - 4.0f, rh};
+        const UiRect rr{panel_x + 2.0f, ry, panel_w - 4.0f, row_h};
         const auto [title, desc] = title_row_copy(rt, page, *rows[static_cast<std::size_t>(idx)]);
+        if (is_sel) active_desc = desc;
+
         char num[8];
         std::snprintf(num, sizeof(num), "%02d", idx + 1);
+        const float ty = rr.y + (row_h - 8.0f) * 0.5f;
 
         if (is_sel) {
-            ui.fill(rr.x, rr.y, rr.w, rr.h, Color{12, 16, 23, 218});
-            dspec::draw_grad_h(r, rr.x, rr.y, rr.w, rr.h, Color{255, 255, 255, 30}, Color{255, 255, 255, 5});
-            ui.fill(rr.x, rr.y + 2.0f, 2.0f, rr.h - 4.0f, Color{245, 248, 255, 245});
-            ui.fill(rr.x, rr.y, rr.w, 0.7f, Color{255, 255, 255, 68});
-            ui.fill(rr.x, rr.bottom() - 0.7f, rr.w, 0.7f, Color{255, 255, 255, 42});
+            // Crisp GT7 frosted-white elevated selection pill
+            const UiRect pr{rr.x + 2.0f, rr.y + 1.0f, rr.w - 4.0f, row_h - 2.0f};
+            ui.fill_round(pr.x, pr.y, pr.w, pr.h, 2.5f, Color{242, 245, 252, 246});
+            ui.frame_round(pr.x, pr.y, pr.w, pr.h, 2.5f, 0.9f, Color{255, 255, 255, 255});
 
-            ui.text(rr.x + 8.0f, rr.y + 3.5f, num, Color{210, 218, 230, 235});
-            ui.text(rr.x + 25.0f, rr.y + 3.5f, Ui::clip(title, rr.w - 42.0f), Color{255, 255, 255, 255});
-            ui.text_right(rr.right() - 8.0f, rr.y + 3.5f, ">", Color{255, 255, 255, 240});
-
-            const auto lines = Ui::wrap(desc, rr.w - 32.0f);
-            float dy = rr.y + 13.5f;
-            for (size_t li = 0; li < lines.size() && li < 2; ++li) {
-                ui.text(rr.x + 25.0f, dy, Ui::clip(lines[li], rr.w - 32.0f), Color{196, 204, 216, 224});
-                dy += 8.2f;
-            }
+            ui.text(pr.x + 9.0f, ty, num, Color{84, 94, 110, 232});
+            ui.text(pr.x + 27.0f, ty, Ui::clip(title, pr.w - 44.0f), Color{12, 16, 24, 255});
+            draw_chevron_right(r, pr.right() - 10.5f, pr.y + pr.h * 0.5f, 3.0f, Color{20, 26, 38, 225});
         } else {
-            ui.text(rr.x + 8.0f, rr.y + 4.0f, num, Color{150, 158, 170, 180});
-            ui.text(rr.x + 25.0f, rr.y + 4.0f, Ui::clip(title, rr.w - 40.0f), Color{202, 208, 218, 218});
-            ui.fill_circle(rr.right() - 10.0f, rr.y + rh * 0.5f, 1.0f, Color{175, 182, 195, 132});
-            if (k + 1 < max_vis) {
-                ui.fill(rr.x + 8.0f, rr.bottom() - 0.5f, rr.w - 16.0f, 0.5f, Color{255, 255, 255, 22});
+            ui.text(rr.x + 11.0f, ty, num, Color{144, 154, 170, 185});
+            ui.text(rr.x + 29.0f, ty, Ui::clip(title, rr.w - 40.0f), Color{220, 226, 236, 228});
+            if (k + 1 < max_vis && (idx + 1) != sel) {
+                ui.fill(rr.x + 10.0f, rr.bottom() - 0.5f, rr.w - 20.0f, 0.5f, Color{255, 255, 255, 22});
             }
         }
 
         top_hits_.add(rr, idx);
         ui.touch_first(rr);
-        ry += rh;
+        ry += row_h;
     }
 
-    // 5. Bottom Frosted Footer Bar
-    ui.fill(0, H - kFootH, W, kFootH, Color{14, 16, 20, 210});
-    ui.fill(0, H - kFootH, W, 1.0f, Color{255, 255, 255, 32});
-    ui.text(S.x + 10.0f, H - kFootH + 5.0f,
-            Ui::elide("©2006 Sony Computer Entertainment Inc. Developed by Polyphony Digital Inc.", std::max(80.0f, S.w - 210.0f)),
-            Color{198, 204, 214, 210});
-    ui.text_right(S.right() - 10.0f, H - kFootH + 5.0f,
-                  dspec::tr("{Cross} ENTER   {Circle} BACK   {Up/Down} NAVIGATE",
-                            "{Cross} MASUK   {Circle} KEMBALI   {Up/Down} PILIH"),
-                  Color{232, 238, 248, 235});
+    // 5. Flush Single-Line Description Bar right beneath the left menu panel (same exact width, zero overhang)
+    const float desc_y = panel_top + panel_h + kDescGap;
+    ui.fill_round(panel_x, desc_y, panel_w, kDescH, 3.5f, Color{12, 15, 20, 214});
+    ui.frame_round(panel_x, desc_y, panel_w, kDescH, 3.5f, 0.85f, Color{255, 255, 255, 46});
+    ui.fill(panel_x + 6.0f, desc_y + 4.5f, 2.0f, kDescH - 9.0f, Color{242, 246, 252, 235});
+    if (!active_desc.empty()) {
+        ui.text(panel_x + 13.5f, desc_y + (kDescH - 8.0f) * 0.5f,
+                Ui::elide(active_desc, panel_w - 20.0f), Color{224, 230, 240, 242});
+    }
+
+    // 6. Bottom Frosted Footer Bar (centered prompts on touch devices so D-Pad & face buttons never overlap!)
+    ui.fill(0, H - kFootH, W, kFootH, Color{12, 14, 18, 216});
+    ui.fill(0, H - kFootH, W, 0.8f, Color{255, 255, 255, 34});
+    const std::string prompts = dspec::tr("{Cross} ENTER     {Triangle} BACK     {Up/Down} NAVIGATE",
+                                          "{Cross} MASUK     {Triangle} KEMBALI     {Up/Down} PILIH");
+    if (touch) {
+        ui.text_center(H - kFootH + 5.0f, prompts, Color{236, 240, 248, 240});
+    } else {
+        ui.text(S.x + 10.0f, H - kFootH + 5.0f,
+                Ui::elide("©2006 Sony Computer Entertainment Inc. Developed by Polyphony Digital Inc.", std::max(80.0f, S.w - 230.0f)),
+                Color{198, 204, 214, 210});
+        ui.text_right(S.right() - 10.0f, H - kFootH + 5.0f, prompts, Color{232, 238, 248, 235});
+    }
 }
 
 void DspecMenuUi::render_game(App& app, Runtime& rt, LiveWidget& /*page*/, Ui& ui) {
@@ -872,9 +1021,9 @@ void DspecMenuUi::render_game(App& app, Runtime& rt, LiveWidget& /*page*/, Ui& u
     draw_cover(r, bg, 0, 0, W, H, 255);
     dspec::draw_grad_v(r, 0, 0, W, H, Color{10, 12, 16, 98}, Color{6, 8, 12, 168});
 
-    // Give generous side margin on touch screens so the 5-card grid clears the D-Pad (left) and face buttons (right)
-    const float side_guard = (touch && S.w > 660.0f) ? 148.0f : 36.0f;
-    const float grid_w = std::min(S.w - side_guard, 575.0f);
+    // Generous side margin on touch screens so the 5-card grid clears the D-Pad (left) and face buttons (right) completely
+    const float side_guard = touch ? (S.w > 700.0f ? 228.0f : (S.w > 600.0f ? 176.0f : 112.0f)) : 36.0f;
+    const float grid_w = std::min(S.w - side_guard, 550.0f);
     const float gx = S.x + (S.w - grid_w) * 0.5f;
 
     // 2. Clean Forza Motorsport Top Header (no placeholder "M" box)
@@ -991,13 +1140,13 @@ void DspecMenuUi::render_game(App& app, Runtime& rt, LiveWidget& /*page*/, Ui& u
         ui.touch_first(c);
     }
 
-    // 4. Clean Bottom Row (logo bottom-left without "//", prompts bottom-right)
+    // 4. Clean Bottom Row (aligned strictly inside grid bounds so it stays clear of touch buttons)
     const float foot_y = H - 22.0f;
     dspec::draw_icon(app, gx, foot_y - 2.0f, 14.0f);
     ui.text(gx + 19.0f, foot_y + 1.0f, "GRAN TURISMO 4   D-SPEC 7", Color{236, 240, 248, 232});
     ui.text_right(gx + grid_w, foot_y + 1.0f,
-                  dspec::tr("{Cross} Select    {Circle} Main Menu",
-                            "{Cross} Pilih    {Circle} Menu Utama"),
+                  dspec::tr("{Cross} Select    {Triangle} Main Menu",
+                            "{Cross} Pilih    {Triangle} Menu Utama"),
                   Color{236, 240, 248, 240});
 }
 
@@ -1012,11 +1161,11 @@ void DspecMenuUi::render_category(App& app, Runtime& rt, LiveWidget& page, Ui& u
     draw_cover(r, bg, 0, 0, W, H, 255);
     dspec::draw_grad_v(r, 0, 0, W, H, Color{6, 10, 16, 48}, Color{4, 7, 12, 92});
 
-    // 2. Transparent 4-wing chrome & carbon assembly centered cleanly inside safe viewport
+    // 2. Transparent 4-wing chrome & carbon assembly centered cleanly inside touch-safe viewport
     const Tex& wings_tex = load_tex(category_wings_, dspec_art::kCategoryWingsPng, dspec_art::kCategoryWingsPng_size);
     constexpr float kAspect = 16.0f / 9.0f;
-    const float max_w = (touch && S.w > 660.0f) ? (S.w - 110.0f) : W;
-    const float max_h = H - 14.0f;
+    const float max_w = touch ? (S.w > 700.0f ? (S.w - 208.0f) : (S.w > 600.0f ? (S.w - 152.0f) : (S.w - 96.0f))) : W;
+    const float max_h = H - 20.0f;
     float st_w = max_w, st_h = max_h;
     if (max_w / std::max(1.0f, max_h) > kAspect) {
         st_h = max_h;
@@ -1026,7 +1175,7 @@ void DspecMenuUi::render_category(App& app, Runtime& rt, LiveWidget& page, Ui& u
         st_h = st_w / kAspect;
     }
     const float sx = (W - st_w) * 0.5f;
-    const float sy = (H - 18.0f - st_h) * 0.5f;
+    const float sy = (H - 20.0f - st_h) * 0.5f;
     if (wings_tex.tex) {
         const SDL_FRect dst{sx, sy, st_w, st_h};
         SDL_SetTextureAlphaMod(wings_tex.tex, 255);
@@ -1122,18 +1271,31 @@ void DspecMenuUi::render_category(App& app, Runtime& rt, LiveWidget& page, Ui& u
     }
 
     // Center Carbon-Fiber Circle Mode Title
+    // Primary source: GT4's authoritative ArcadeProject::GameRoot::current_game script variable
     std::string mode_raw;
-    if (const auto gn = page.child("GameName")) mode_raw = read_widget_text(rt, &page, gn.get());
-    if (mode_raw.empty())
-        if (const auto t = page.child("Title")) mode_raw = read_widget_text(rt, &page, t.get());
-    if (mode_raw.empty()) mode_raw = "SINGLE RACE";
+    const script::Value cg = rt.vm().attribute(rt.vm().lookup("ArcadeProject::GameRoot"), "current_game");
+    if (cg.kind == script::Kind::String && !cg.as_string().empty()) {
+        mode_raw = cg.as_string();
+    }
+    if (mode_raw.empty()) {
+        if (last_arcade_mode_ == 2) mode_raw = "TimeTrial";
+        else if (last_arcade_mode_ == 3) mode_raw = "SplitBattle";
+        else if (last_arcade_mode_ == 1) mode_raw = "SingleRace";
+    }
+    if (mode_raw.empty()) {
+        if (const auto gn = page.child("GameName")) mode_raw = read_widget_text(rt, &page, gn.get());
+        if (mode_raw.empty())
+            if (const auto t = page.child("Title")) mode_raw = read_widget_text(rt, &page, t.get());
+    }
+    if (mode_raw.empty()) mode_raw = "SingleRace";
 
     const std::string low_mode = to_lower(mode_raw);
     std::string line1 = "SINGLE", line2 = "RACE";
     if (low_mode.find("time") != std::string::npos) {
         line1 = dspec::tr("TIME", "UJI");
         line2 = dspec::tr("TRIAL", "WAKTU");
-    } else if (low_mode.find("2") != std::string::npos || low_mode.find("two") != std::string::npos || low_mode.find("battle") != std::string::npos) {
+    } else if (low_mode.find("split") != std::string::npos || low_mode.find("2") != std::string::npos ||
+               low_mode.find("two") != std::string::npos || low_mode.find("battle") != std::string::npos) {
         line1 = dspec::tr("2-PLAYER", "DUEL");
         line2 = dspec::tr("BATTLE", "2 PEMAIN");
     } else {
@@ -1148,12 +1310,16 @@ void DspecMenuUi::render_category(App& app, Runtime& rt, LiveWidget& page, Ui& u
     draw_shadow_big(ui, cx - w1 * 0.5f, cy - 16.0f, line1, 2, Color{248, 250, 255, 255});
     draw_shadow_big(ui, cx - w2 * 0.5f, cy + 2.0f, line2, 2, Color{248, 250, 255, 255});
 
-    // Clean Bottom Control Bar (no redundant right-side Back pill)
+    // Clean Bottom Control Bar (centered on touch devices to clear D-Pad & face buttons completely)
     constexpr float kFootH = 19.0f;
     ui.fill(0, H - kFootH, W, kFootH, Color{8, 10, 14, 214});
     ui.fill(0, H - kFootH, W, 1.0f, Color{255, 255, 255, 34});
-    const std::string foot = dspec::tr("{Cross} Select     {Circle} Back", "{Cross} Pilih     {Circle} Kembali");
-    ui.text(S.x + 12.0f, H - kFootH + 5.5f, foot, Color{238, 242, 250, 245});
+    const std::string foot = dspec::tr("{Cross} Select     {Triangle} Back", "{Cross} Pilih     {Triangle} Kembali");
+    if (touch) {
+        ui.text_center(H - kFootH + 5.5f, foot, Color{238, 242, 250, 245});
+    } else {
+        ui.text(S.x + 12.0f, H - kFootH + 5.5f, foot, Color{238, 242, 250, 245});
+    }
 }
 
 } // namespace gt4r
