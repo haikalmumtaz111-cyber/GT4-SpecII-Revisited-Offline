@@ -277,7 +277,7 @@ void DspecMenuUi::draw_cover(SDL_Renderer* r, const Tex& t, float x, float y, fl
 void DspecMenuUi::draw_poly_fill(SDL_Renderer* r, const SDL_FPoint* pts, int count, Color c) const {
     if (!r || count < 3) return;
     const SDL_FColor fc = fcol(c);
-    std::vector<SDL_Vertex> verts(size_t(count));
+    std::vector<SDL_Vertex> verts(static_cast<std::size_t>(count));
     for (int i = 0; i < count; ++i) verts[size_t(i)] = {{pts[i].x, pts[i].y}, fc, {0, 0}};
     std::vector<int> idx;
     idx.reserve(size_t(count - 2) * 3);

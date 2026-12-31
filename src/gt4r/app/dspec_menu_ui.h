@@ -25,7 +25,7 @@ namespace gt4r {
 class App;
 
 namespace menu {
-class LiveWidget;
+struct LiveWidget;
 class Runtime;
 } // namespace menu
 
