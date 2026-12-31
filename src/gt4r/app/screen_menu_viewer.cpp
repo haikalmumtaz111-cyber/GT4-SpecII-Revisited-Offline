@@ -680,6 +680,7 @@ private:
             // The opening movie: any button skips it (the page's script skips on Start alone).
             if (dspec_custom) {
                 if (dspec_menu_.update(app, *runtime_, m, keys_on) == DspecMenuUi::Action::LeaveForHub) {
+                    dspec_menu_.trigger_fade_in();
                     leave_for_menu(app);
                     if (audio::AppSound* sound = app.sound()) sound->menu().play("cancel");
                     return;
@@ -728,6 +729,7 @@ private:
             if (skip_opening_ && !runtime_->finished() && runtime_->current_page() && runtime_->current_page()->name == "MovieRoot") skip_opening_ = !runtime_->key(menu::Key::Start);
             // The saved games' page (the title's Save Game, Prologue's save and load items).
             if (runtime_->take_saves_asked()) {
+                dspec_menu_.trigger_fade_in();
                 SavesHooks hooks;
                 hooks.save_now = [this]() { return menu::save_game_now(*runtime_); };
                 hooks.load = [this](const std::string& card) { restart(card, {}); };
@@ -736,15 +738,18 @@ private:
                 return;
             }
             if (runtime_->take_leaderboard_asked()) {
+                dspec_menu_.trigger_fade_in();
                 cover(app, make_leaderboard_screen(app));
                 return;
             }
             if (runtime_->take_rspec_asked()) { // (as the R-Spec button: use_button)
+                dspec_menu_.trigger_fade_in();
                 leave_for_menu(app);
                 if (audio::AppSound* sound = app.sound()) sound->menu().play("ok");
                 return;
             }
             if (runtime_->take_resume_asked()) {
+                dspec_menu_.trigger_fade_in();
                 cover(app, make_suspended_screen(app));
                 return;
             }
