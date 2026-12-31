@@ -3,6 +3,7 @@
 // pages, from the boot project on. How the properties are drawn is in docs/formats/menu.md.
 
 #include "gt4r/app/app.h"
+#include "gt4r/app/dspec_menu_ui.h"
 #include "gt4r/app/dspec_ui.h"
 #include "gt4r/app/game_area.h"
 #include "gt4r/app/game_options.h"
@@ -502,6 +503,7 @@ private:
     // their pictures and the cars' and models' drawing targets are let go now, and made again when the menus are next drawn.
     void cover(App& app, std::unique_ptr<Screen> screen) {
         release_pictures();
+        dspec_menu_.release_textures();
         if (cars_) cars_->release_pictures();
         if (models_) models_->release_pictures();
         app.push(std::move(screen));
@@ -511,6 +513,7 @@ private:
         car_zoom_.reset();
         if (app_) app_->course_ahead().drop();
         release_pictures();
+        dspec_menu_.release_textures();
         gate_on_ = false;
         menu::text_measure().measure = nullptr;
         movies_.reset(), cars_.reset(), models_.reset(), slides_.reset(), loading_.reset(), advertise_.reset(), live_drawer_.reset(), online_.reset(), runtime_.reset(), race_.reset();
@@ -655,6 +658,9 @@ private:
             const bool keys_on = !loading_ || !loading_->active();
             // Select does the same as the button (where the page's scripts do nothing with it).
             if (player_ && keys_on && m.pressed(PadButton::Select) && select_is_ours()) return use_button(app);
+            // GT4 D-Spec 7 native HD UI: Garage hop state machine + custom input on TopRoot / GameRoot / CategoryRoot.
+            if (player_) dspec_menu_.step_garage_hop(app, *runtime_);
+            const bool dspec_custom = dspec_menu_.active(runtime_.get(), player_) && keys_on;
             // The Options' tiles as ours (app/options_tiles.h), before the keys reach the page.
             if (player_) options_tiles_.tidy(*runtime_);
             // A button configuration or the Screen page: its table is hidden (hide_key_table); Cross is the button in its place,
@@ -669,7 +675,13 @@ private:
             typing_frame(app);
             const bool typing_keys = typing_on_ && (!typing_held_.empty() || typing_.pending());
             // The opening movie: any button skips it (the page's script skips on Start alone).
-            if (player_ && keys_on && opening_movie_page()) {
+            if (dspec_custom) {
+                if (dspec_menu_.update(app, *runtime_, m, keys_on) == DspecMenuUi::Action::LeaveForHub) {
+                    leave_for_menu(app);
+                    if (audio::AppSound* sound = app.sound()) sound->menu().play("cancel");
+                    return;
+                }
+            } else if (player_ && keys_on && opening_movie_page()) {
                 for (size_t b = 0; b < gt3r::kPadButtonCount; ++b)
                     if (m.pressed(PadButton(b))) {
                         runtime_->key(menu::Key::Start);
@@ -682,7 +694,7 @@ private:
             }
             if (keys_on && typing_on_) typing_.step(*runtime_);
             // The mouse and fingers on the shown page (app/menu_pointer.h), where it was drawn last.
-            if (keys_on && !key_page && live_drawer_) menu_pointer_actions(app.pointer(), *runtime_, boxes_, drag_, page_x_, page_scale_, car_zoom_.get());
+            if (!dspec_custom && keys_on && !key_page && live_drawer_) menu_pointer_actions(app.pointer(), *runtime_, boxes_, drag_, page_x_, page_scale_, car_zoom_.get());
             else if (car_zoom_) *car_zoom_ = {};
             // The Options' Screen and Settings: the game's own question over the Options in place of their pages, OK ours.
             if (player_ && keys_on) options_tiles_.take_accept(*runtime_);
@@ -883,6 +895,17 @@ private:
         if (player_) options_tiles_.tidy(*runtime_);
         const Uint64 t0 = SDL_GetTicksNS();
         if (advertise_ && advertise_->active()) return advertise_->draw(x, scale);
+        const bool dspec_custom = dspec_menu_.active(runtime_.get(), player_);
+        if (dspec_custom) {
+            menu_button_ = {};
+            kit_bar_ = {};
+            dspec_menu_.render(*app_, *runtime_, ui);
+            if (const float cover = runtime_->fade_cover(); cover > 0)
+                ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, u8(std::clamp(cover, 0.0f, 1.0f) * 255.0f)});
+            if (loading_) loading_->draw(x, scale, side);
+            suspend_prompt_.render(ui);
+            return;
+        }
         if (live_drawer_) {
             if (movies_) movies_->begin_frame();
             if (cars_) cars_->begin_frame(runtime_->frame(), runtime_->motion_frame());
@@ -1536,6 +1559,7 @@ private:
     std::vector<race::suspend::SuspendedRun> suspend_runs_;
     SuspendPrompt suspend_prompt_;
     std::optional<RaceStart> pending_start_;
+    DspecMenuUi dspec_menu_;
 };
 
 } // namespace

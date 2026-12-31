@@ -151,6 +151,28 @@ add_custom_command(OUTPUT ${GT4R_APP_ICON_SRC}
   COMMENT "Embedding the application icon and GT7 hero backdrop"
   VERBATIM)
 add_library(gt4r_app_icon STATIC ${GT4R_APP_ICON_SRC})
+
+# GT4 D-Spec 7 native HD menu art (Main Menu, Forza-style Arcade 5-card grid, Category 4-wing layout).
+set(GT4R_DSPEC_ART_DIR ${CMAKE_SOURCE_DIR}/packaging/dspec_ui)
+set(GT4R_DSPEC_ART_FILES
+  ${GT4R_DSPEC_ART_DIR}/title_bg.png
+  ${GT4R_DSPEC_ART_DIR}/gt4_logo.png
+  ${GT4R_DSPEC_ART_DIR}/card_garage.png
+  ${GT4R_DSPEC_ART_DIR}/card_single.png
+  ${GT4R_DSPEC_ART_DIR}/card_timetrial.png
+  ${GT4R_DSPEC_ART_DIR}/card_2p.png
+  ${GT4R_DSPEC_ART_DIR}/card_online.png
+  ${GT4R_DSPEC_ART_DIR}/category_base.png)
+set(GT4R_DSPEC_ART_SRC ${CMAKE_BINARY_DIR}/generated/dspec_art_data.cpp)
+list(JOIN GT4R_DSPEC_ART_FILES "|" _dspec_art_files)
+add_custom_command(OUTPUT ${GT4R_DSPEC_ART_SRC}
+  COMMAND ${CMAKE_COMMAND} -DOUT=${GT4R_DSPEC_ART_SRC} -DNAMESPACE=gt4r::dspec_art
+          -DNAMES=kTitleBgPng|kGt4LogoPng|kCardGaragePng|kCardSinglePng|kCardTimeTrialPng|kCard2PPng|kCardOnlinePng|kCategoryBasePng
+          -DFILES=${_dspec_art_files} -P ${GT3R_DIR}/cmake/EmbedFiles.cmake
+  DEPENDS ${GT4R_DSPEC_ART_FILES} ${GT3R_DIR}/cmake/EmbedFiles.cmake
+  COMMENT "Embedding D-Spec 7 HD menu art"
+  VERBATIM)
+add_library(gt4r_dspec_art STATIC ${GT4R_DSPEC_ART_SRC})
 # Its UI toolkit (src/app there is the GT3 game's executable; these files are the
 # game-independent part), and the online lobby without a game (its side is app/screen_online.cpp).
 set(GT3R_UI_SOURCES ${GT3R_DIR}/src/app/ui.cpp ${GT3R_DIR}/src/app/ui_font.cpp ${GT3R_DIR}/src/app/button_prompts.cpp ${GT3R_DIR}/src/app/text_keyboard.cpp
@@ -217,7 +239,7 @@ if(ANDROID)
 else()
   add_executable(gt4r ${GT4R_APP_SOURCES} ${GT3R_UI_SOURCES})
 endif()
-target_link_libraries(gt4r PRIVATE gt4r_engine gt3r_ui_fonts gt4r_app_icon)
+target_link_libraries(gt4r PRIVATE gt4r_engine gt3r_ui_fonts gt4r_app_icon gt4r_dspec_art)
 # (Not with Xcode for iOS: the check's quoted program path keeps Xcode's ${EFFECTIVE_PLATFORM_NAME} unexpanded, so it cannot
 # find the app. The Ninja build of the same sources checks it.)
 if(NOT (IOS AND CMAKE_GENERATOR STREQUAL "Xcode"))
