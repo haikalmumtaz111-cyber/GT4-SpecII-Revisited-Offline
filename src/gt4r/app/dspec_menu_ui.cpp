@@ -483,7 +483,7 @@ bool DspecMenuUi::draw_widget_image(App& app, Runtime& rt, const LiveWidget& pag
                         return set.decode(gs, 0);
                     }
                     if (raw->size() >= 8 && (*raw)[0] == 0x89 && (*raw)[1] == 'P' && (*raw)[2] == 'N' && (*raw)[3] == 'G') {
-                        const gt3r::PngImage png = gt3r::read_png(*raw);
+                        const gt3r::PngImage png = gt3r::decode_png(*raw, 2048);
                         if (png.width > 0 && png.height > 0 && !png.rgba.empty()) {
                             gt3r::Tex1::Image out;
                             out.width = u32(png.width);
@@ -540,7 +540,7 @@ bool DspecMenuUi::draw_car_thumb(App& app, Runtime& rt, const LiveWidget& page, 
 std::string DspecMenuUi::resolve_course_name(App& app, Runtime& rt, const LiveWidget& page, const std::string& label,
                                              const LiveWidget* row_widget) const {
     if (!label.empty()) {
-        if (db::Database* db = app.db()) {
+        if (db::SpecDb* db = app.db()) {
             const std::string low = to_lower(label);
             for (const db::CourseEntry& c : db->courses()) {
                 if (to_lower(c.label) == low && !c.name.empty() && c.name != label && c.name.find('_') == std::string::npos) {

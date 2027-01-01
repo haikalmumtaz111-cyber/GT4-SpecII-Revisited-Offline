@@ -302,7 +302,7 @@ struct ParsedCarStats {
     float weight_num = 0.0f;
 };
 
-ParsedCarStats parse_car_stats(const std::string& tip, db::Database* db, const std::string& car_code) {
+ParsedCarStats parse_car_stats(const std::string& tip, db::SpecDb* db, const std::string& car_code) {
     ParsedCarStats s;
     auto extract_after = [&](const char* key) -> std::string {
         const std::string low = to_lower_v5(tip);
@@ -1562,7 +1562,7 @@ void DspecMenuUi::render_setting_popup(App& app, Runtime& rt, LiveWidget& page, 
                        my + 13.0f, dspec::tr("DRIVING OPTIONS", "OPSI MENGEMUDI"), 1, Color{252, 254, 255, 255});
     const std::string sub = rt.vm().lookup("ArcadeProject::CarRoot::current_car").as_string();
     std::string car_disp = maker_display_name(sub);
-    if (db::Database* db = app.db(); db && !sub.empty()) {
+    if (db::SpecDb* db = app.db(); db && !sub.empty()) {
         for (const db::CarEntry& ce : db->cars()) {
             if (ce.label == sub && !ce.name.empty()) {
                 car_disp = ce.name;
