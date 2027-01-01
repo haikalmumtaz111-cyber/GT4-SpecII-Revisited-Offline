@@ -2,15 +2,21 @@
 
 #include "gt4r/app/app.h"
 #include "gt4r/app/dspec_ui.h"
+#include "gt4r/app/menu_image_key.h"
+#include "gt4r/app/mod_car_pictures.h"
 #include "gt4r/audio/app_sound.h"
 #include "gt4r/formats/course/course_file.h"
 #include "gt4r/formats/course/runway.h"
+#include "gt4r/formats/db/specdb.h"
 #include "gt4r/menu/project.h"
 #include "gt4r/menu/runtime.h"
 #include "gt4r/menu/runtime_internal.h"
 #include "gt4r/race/sections.h"
 
+#include "formats/gs_memory.h"
 #include "formats/png_reader.h"
+#include "formats/tex1.h"
+#include "vfs/vfs.h"
 
 #include <algorithm>
 #include <cctype>
@@ -158,7 +164,70 @@ void collect_text_faces(Runtime& rt, const LiveWidget& page, const LiveWidget& w
 
 std::string humanize_course_label(std::string s) {
     while (!s.empty() && s[0] == '_') s.erase(0, 1);
-    if (s.rfind("r_", 0) == 0) s = s.substr(2) + " Reverse";
+    bool rev = false;
+    if (s.rfind("r_", 0) == 0) {
+        s = s.substr(2);
+        rev = true;
+    }
+    const std::string low = to_lower(s);
+    static const std::pair<const char*, const char*> kKnown[] = {
+        {"nurburgring", "Nurburgring Nordschleife"},
+        {"laguna", "Laguna Seca Raceway"},
+        {"tsukuba", "Tsukuba Circuit"},
+        {"tsukuba_wet", "Tsukuba Circuit (Wet)"},
+        {"fisco", "Fuji Speedway '80s"},
+        {"fisco_old", "Fuji Speedway '90s"},
+        {"new_fisco", "Fuji Speedway 2005 F"},
+        {"new_fisco_gt", "Fuji Speedway 2005 GT"},
+        {"infineon", "Infineon Raceway Sports Car"},
+        {"infineon_nascar", "Infineon Raceway Stock Car"},
+        {"motegi", "Twin Ring Motegi Road Course"},
+        {"motegi_east", "Twin Ring Motegi East"},
+        {"motegi_west", "Twin Ring Motegi West"},
+        {"motegi_oval", "Twin Ring Motegi Super Speedway"},
+        {"suzuka", "Suzuka Circuit"},
+        {"suzuka_east", "Suzuka Circuit East"},
+        {"suzuka_west", "Suzuka Circuit West"},
+        {"sarthe", "Circuit de la Sarthe I"},
+        {"sarthe_old", "Circuit de la Sarthe II"},
+        {"highspeedring", "High Speed Ring"},
+        {"trialmt", "Trial Mountain Circuit"},
+        {"grandvalley", "Grand Valley Speedway"},
+        {"grandvalley_east", "Grand Valley East"},
+        {"apricot", "Apricot Hill Raceway"},
+        {"deepforest", "Deep Forest Raceway"},
+        {"midfield", "Mid-Field Raceway"},
+        {"autumn", "Autumn Ring"},
+        {"autumn_mini", "Autumn Ring Mini"},
+        {"el_capitan", "El Capitan"},
+        {"capri", "Costa di Amalfi"},
+        {"monaco", "Cote d'Azur"},
+        {"cote", "Cote d'Azur"},
+        {"tokyo", "Tokyo Route 246"},
+        {"seattle", "Seattle Circuit"},
+        {"newyork", "New York"},
+        {"hongkong", "Hong Kong"},
+        {"opera", "Opera Paris"},
+        {"paris_tarmac", "George V Paris"},
+        {"seoul", "Seoul Central"},
+        {"ssr5", "Special Stage Route 5"},
+        {"clubman", "Clubman Stage Route 5"},
+        {"testcourse", "Test Course"},
+        {"motorland", "Motorland"},
+        {"beginner", "Beginner Course"},
+        {"gymkhana", "Gymkhana Course"},
+        {"tahiti", "Tahiti Maze"},
+        {"swiss", "Swiss Alps"},
+        {"grandcanyon", "Grand Canyon"},
+        {"cathedral", "Cathedral Rocks Trail I"},
+        {"cathedral_mini", "Cathedral Rocks Trail II"},
+        {"chamonix", "Chamonix"},
+        {"icerace", "Ice Arena"},
+        {"citta", "Citta di Aria"},
+    };
+    for (const auto& [k, v] : kKnown) {
+        if (low == k) return rev ? (std::string(v) + " Reverse") : std::string(v);
+    }
     bool cap = true;
     for (char& ch : s) {
         if (ch == '_') {
@@ -169,6 +238,7 @@ std::string humanize_course_label(std::string s) {
             cap = false;
         }
     }
+    if (rev) s += " Reverse";
     return s;
 }
 
@@ -344,7 +414,168 @@ void DspecMenuUi::release_textures() {
     if (aa_fill_tex_) SDL_DestroyTexture(aa_fill_tex_), aa_fill_tex_ = nullptr;
     if (aa_ring_thin_tex_) SDL_DestroyTexture(aa_ring_thin_tex_), aa_ring_thin_tex_ = nullptr;
     if (aa_ring_bold_tex_) SDL_DestroyTexture(aa_ring_bold_tex_), aa_ring_bold_tex_ = nullptr;
+    for (auto& [k, c] : gt_tex_cache_) {
+        if (c.tex) SDL_DestroyTexture(c.tex);
+    }
+    gt_tex_cache_.clear();
+    gt_disk_img_cache_.clear();
+    sector_maps_.clear();
+    sector_map_lru_.clear();
     renderer_ = nullptr;
+}
+
+SDL_Texture* DspecMenuUi::upload_gt_image(const gt3r::Tex1::Image* img, int& out_w, int& out_h) {
+    out_w = 0;
+    out_h = 0;
+    if (!renderer_ || !img || img->width == 0 || img->height == 0 || img->rgba.empty()) return nullptr;
+    ++gt_tex_frame_;
+    if (gt_tex_cache_.size() > 260) {
+        for (auto it = gt_tex_cache_.begin(); it != gt_tex_cache_.end();) {
+            if (gt_tex_frame_ > it->second.used + 400) {
+                if (it->second.tex) SDL_DestroyTexture(it->second.tex);
+                it = gt_tex_cache_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    const std::uint64_t key = image_key(*img);
+    CachedGtTex& c = gt_tex_cache_[key];
+    c.used = gt_tex_frame_;
+    if (!c.tex) {
+        c.tex = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, int(img->width), int(img->height));
+        if (c.tex) {
+            SDL_UpdateTexture(c.tex, nullptr, img->rgba.data(), int(img->width * 4));
+            SDL_SetTextureBlendMode(c.tex, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureScaleMode(c.tex, SDL_SCALEMODE_LINEAR);
+            c.w = int(img->width);
+            c.h = int(img->height);
+        }
+    }
+    out_w = c.w;
+    out_h = c.h;
+    return c.tex;
+}
+
+bool DspecMenuUi::draw_widget_image(App& app, Runtime& rt, const LiveWidget& page, const std::string& path, bool from_disk,
+                                    const SDL_FRect& dst, bool cover, uint8_t alpha) {
+    if (!renderer_ || path.empty() || dst.w <= 0.5f || dst.h <= 0.5f) return false;
+    const gt3r::Tex1::Image* img = nullptr;
+    menu::Project* proj = rt.project_of(page);
+    if (!from_disk && proj) {
+        img = proj->image(page.name, path);
+    }
+    if (!img) {
+        std::string clean = path;
+        while (!clean.empty() && clean.front() == '/') clean.erase(0, 1);
+        auto it = gt_disk_img_cache_.find(clean);
+        if (it == gt_disk_img_cache_.end()) {
+            std::unique_ptr<gt3r::Tex1::Image> loaded;
+            auto decode_vfs = [&](const std::string& p) -> std::optional<gt3r::Tex1::Image> {
+                if (!app.vfs()) return std::nullopt;
+                const std::optional<Bytes> raw = app.vfs()->read(p);
+                if (!raw || raw->empty()) return std::nullopt;
+                try {
+                    if (gt3r::Tex1::is_tex1(*raw)) {
+                        const gt3r::Tex1 set = gt3r::Tex1::parse(*raw);
+                        gt3r::GsMemory gs;
+                        set.upload(*raw, gs);
+                        return set.decode(gs, 0);
+                    }
+                    if (raw->size() >= 8 && (*raw)[0] == 0x89 && (*raw)[1] == 'P' && (*raw)[2] == 'N' && (*raw)[3] == 'G') {
+                        const gt3r::PngImage png = gt3r::read_png(*raw);
+                        if (png.width > 0 && png.height > 0 && !png.rgba.empty()) {
+                            gt3r::Tex1::Image out;
+                            out.width = u32(png.width);
+                            out.height = u32(png.height);
+                            out.rgba.resize(size_t(png.width) * size_t(png.height));
+                            std::memcpy(out.rgba.data(), png.rgba.data(), out.rgba.size() * 4);
+                            return out;
+                        }
+                    }
+                } catch (const std::exception&) {
+                }
+                return std::nullopt;
+            };
+            if (auto dec = decode_vfs(clean)) {
+                loaded = std::make_unique<gt3r::Tex1::Image>(std::move(*dec));
+            } else if (auto mod_pic = mod_car_picture(app, clean, decode_vfs)) {
+                loaded = std::make_unique<gt3r::Tex1::Image>(std::move(*mod_pic));
+            }
+            it = gt_disk_img_cache_.emplace(clean, std::move(loaded)).first;
+        }
+        img = it->second.get();
+    }
+    int iw = 0, ih = 0;
+    SDL_Texture* tex = upload_gt_image(img, iw, ih);
+    if (!tex || iw <= 0 || ih <= 0) return false;
+    SDL_SetTextureColorMod(tex, 255, 255, 255);
+    SDL_SetTextureAlphaMod(tex, alpha);
+    if (cover) {
+        const float tw = float(iw), th = float(ih);
+        const float s = std::max(dst.w / tw, dst.h / th);
+        const float sw = dst.w / s, sh = dst.h / s;
+        const SDL_FRect src{(tw - sw) * 0.5f, (th - sh) * 0.5f, sw, sh};
+        SDL_RenderTexture(renderer_, tex, &src, &dst);
+    } else {
+        const float tw = float(iw), th = float(ih);
+        const float s = std::min(dst.w / tw, dst.h / th);
+        const float dw = tw * s, dh = th * s;
+        const SDL_FRect fit{dst.x + (dst.w - dw) * 0.5f, dst.y + (dst.h - dh) * 0.5f, dw, dh};
+        SDL_RenderTexture(renderer_, tex, nullptr, &fit);
+    }
+    return true;
+}
+
+bool DspecMenuUi::draw_car_thumb(App& app, Runtime& rt, const LiveWidget& page, const std::string& car_code,
+                                 const std::string& fallback_path, bool from_disk, const SDL_FRect& dst) {
+    if (!fallback_path.empty() && draw_widget_image(app, rt, page, fallback_path, from_disk, dst, false, 255)) return true;
+    if (!car_code.empty()) {
+        if (draw_widget_image(app, rt, page, "piece/car_mini/" + car_code + ".img", true, dst, false, 255)) return true;
+        if (draw_widget_image(app, rt, page, "piece/car_img/" + car_code + ".img", true, dst, false, 255)) return true;
+    }
+    return false;
+}
+
+std::string DspecMenuUi::resolve_course_name(App& app, Runtime& rt, const LiveWidget& page, const std::string& label,
+                                             const LiveWidget* row_widget) const {
+    if (!label.empty()) {
+        if (db::Database* db = app.db()) {
+            const std::string low = to_lower(label);
+            for (const db::CourseEntry& c : db->courses()) {
+                if (to_lower(c.label) == low && !c.name.empty() && c.name != label && c.name.find('_') == std::string::npos) {
+                    return c.name;
+                }
+            }
+        }
+        if (menu::Project* proj = rt.project_of(page)) {
+            for (const char* tbl : {"CourseName", "CourseNameTitle", "CourseNameCaption"}) {
+                const std::string t = proj->translate(tbl, label);
+                if (!t.empty() && t != label && t.find('_') == std::string::npos) return t;
+            }
+        }
+    }
+    if (row_widget) {
+        const std::string wt = read_widget_text(rt, &page, row_widget);
+        if (!wt.empty() && wt.find('_') == std::string::npos) return wt;
+    }
+    if (!label.empty()) return humanize_course_label(label);
+    return {};
+}
+
+float DspecMenuUi::resolve_course_length(App& app, Runtime& rt, const std::string& label) {
+    if (label.empty()) return 0.0f;
+    // Unified source: prefer RNW4 TrackPreview length so Hero & Carousel always match identically.
+    float len = track_preview_.length_m(app, label);
+    if (len > 1.0f) return len;
+    const SectorMap& sm = load_sector_map(app, label);
+    if (sm.length_m > 1.0f) return sm.length_m;
+    const script::Value cd = rt.vm().attribute(rt.vm().lookup("ArcadeProject::CourseData"), label);
+    if (cd.p) {
+        const script::Value lv = rt.vm().attribute(cd, "length");
+        if (lv.is_number() && lv.as_float() > 1.0f) return lv.as_float();
+    }
+    return 0.0f;
 }
 
 void DspecMenuUi::ensure_renderer(SDL_Renderer* r) {
@@ -493,18 +724,60 @@ void DspecMenuUi::draw_thick_line(SDL_Renderer* r, float x0, float y0, float x1,
 
 DspecMenuUi::PageKind DspecMenuUi::page_kind(Runtime* rt, bool player) const {
     if (!player || !dspec::gt7_theme() || !rt || rt->finished() || !rt->project()) return PageKind::None;
-    if (rt->project()->name() != "arcade") return PageKind::None;
+    const std::string& proj = rt->project()->name();
     const LiveWidget* page = rt->current_page();
     if (!page) return PageKind::None;
-    if (page->name == "TopRoot") return PageKind::TopRoot;
-    if (page->name == "GameRoot") return PageKind::GameRoot;
-    if (page->name == "CategoryRoot") return PageKind::CategoryRoot;
-    if (page->name == "CourseRoot") return PageKind::CourseRoot;
+
+    if (proj == "arcade") {
+        if (page->name == "TopRoot") return PageKind::TopRoot;
+        if (page->name == "GameRoot") return PageKind::GameRoot;
+        if (page->name == "CategoryRoot") return PageKind::CategoryRoot;
+        if (page->name == "CourseRoot") return PageKind::CourseRoot;
+        if (page->name == "MakerRoot") return PageKind::MakerRoot;
+        if (page->name == "CarRoot") return PageKind::CarRoot;
+        if (page->name == "SettingPopup") return PageKind::SettingPopup;
+        return PageKind::None;
+    }
+    if (proj == "option") {
+        if (page->name == "OptionRoot") return PageKind::OptionRoot;
+        return PageKind::None;
+    }
+    if (proj == "labomode") {
+        if (page->name == "ReplayTheaterRoot") return PageKind::ReplayTheaterRoot;
+        return PageKind::None;
+    }
+    if (proj == "lobby") {
+        if (page->name == "LobbyRoot") {
+            const auto home = page->child("Home");
+            const auto choice = page->child("Choice");
+            const auto ask = page->child("Ask");
+            if (home && home->visible() && (!choice || !choice->visible()) && (!ask || !ask->visible())) {
+                return PageKind::LobbyRoot;
+            }
+        }
+        return PageKind::None;
+    }
+    if (proj == "gtmode") {
+        if (page->name == "HomeRoot") return PageKind::HomeRoot;
+        return PageKind::None;
+    }
+    if (proj.rfind("quick", 0) == 0) {
+        // Pre-Race Starting Grid (e.g. quick-arcade / quick-single / quick-race) when Grid1..Grid6 table is active.
+        if (page->child("Grid1") && page->child("Grid1")->child("GridNumber") && page->child("Grid6")) {
+            return PageKind::QuickGrid;
+        }
+        return PageKind::None;
+    }
     return PageKind::None;
 }
 
 bool DspecMenuUi::active(Runtime* rt, bool player) const {
     return page_kind(rt, player) != PageKind::None;
+}
+
+bool DspecMenuUi::needs_3d_cars(Runtime* rt, bool player) const {
+    const PageKind k = page_kind(rt, player);
+    return k == PageKind::CarRoot || k == PageKind::SettingPopup;
 }
 
 std::array<std::shared_ptr<LiveWidget>, 5> DspecMenuUi::resolve_game_cards(LiveWidget& page) const {
@@ -757,23 +1030,34 @@ void DspecMenuUi::draw_sector_map(App& app, Ui& ui, const std::string& label, co
         else vx = 0.0f, vy = -1.0f;
         badge[s] = {pt.x + vx * 12.0f, pt.y + vy * 12.0f};
     }
-    // Pairwise repulsion so badges never collide
-    for (int pass = 0; pass < 4; ++pass) {
+    // Pairwise repulsion so badges never collide with each other OR the Start/Finish dot
+    for (int pass = 0; pass < 6; ++pass) {
         for (int a = 0; a < 3; ++a) {
             for (int b = a + 1; b < 3; ++b) {
                 const float dx = badge[b].x - badge[a].x;
                 const float dy = badge[b].y - badge[a].y;
                 const float dist = std::hypot(dx, dy);
-                if (dist < 22.0f) {
+                if (dist < 24.0f) {
                     const float nx = dist > 0.1f ? dx / dist : 1.0f;
                     const float ny = dist > 0.1f ? dy / dist : 0.0f;
-                    const float push = (22.0f - dist) * 0.5f;
+                    const float push = (24.0f - dist) * 0.5f;
                     badge[a].x -= nx * push, badge[a].y -= ny * push;
                     badge[b].x += nx * push, badge[b].y += ny * push;
                 }
             }
         }
+        // Keep clear of Start/Finish dot
         for (int s = 0; s < 3; ++s) {
+            const float dx = badge[s].x - sf.x;
+            const float dy = badge[s].y - sf.y;
+            const float dist = std::hypot(dx, dy);
+            if (dist < 20.0f) {
+                const float nx = dist > 0.1f ? dx / dist : (s == 0 ? -1.0f : 1.0f);
+                const float ny = dist > 0.1f ? dy / dist : -1.0f;
+                const float push = (20.0f - dist);
+                badge[s].x += nx * push;
+                badge[s].y += ny * push;
+            }
             badge[s].x = std::clamp(badge[s].x, box.x + 14.0f, box.right() - 14.0f);
             badge[s].y = std::clamp(badge[s].y, box.y + 10.0f, box.bottom() - kLegH - 8.0f);
         }
@@ -988,10 +1272,12 @@ void DspecMenuUi::tick_transition(App& /*app*/, Runtime& rt, float dt, bool play
                 }
             }
         } else {
-            // Hold solid black until GT4 ACTUALLY switches pages -> eliminates double-flash / stutter completely!
+            // Hold solid black until GT4 ACTUALLY switches pages (or its own transition fade finishes)
+            // -> eliminates double-flash on slower transitions like GameRoot -> TopRoot completely!
             pending_.wait_time += dt;
             const bool changed = !page_key.empty() && page_key != pending_.from_page_key;
-            if (changed || rt.finished() || pending_.wait_time >= 0.36f) {
+            const bool gt_still_fading = rt.fade_cover() > 0.05f || !scripts_accepting_input(rt);
+            if (changed || rt.finished() || (pending_.wait_time >= 1.25f && !gt_still_fading)) {
                 pending_.active = false;
                 pending_.waiting_change = false;
                 pending_.alpha = 0.0f;
@@ -1063,6 +1349,14 @@ DspecMenuUi::Action DspecMenuUi::update(App& app, Runtime& rt, const MenuInput& 
     case PageKind::GameRoot: return update_game(app, rt, *page, m, keys_on);
     case PageKind::CategoryRoot: return update_category(app, rt, *page, m, keys_on);
     case PageKind::CourseRoot: return update_course(app, rt, *page, m, keys_on);
+    case PageKind::MakerRoot: return update_maker(app, rt, *page, m, keys_on);
+    case PageKind::CarRoot: return update_car(app, rt, *page, m, keys_on);
+    case PageKind::SettingPopup: return update_setting_popup(app, rt, *page, m, keys_on);
+    case PageKind::QuickGrid: return update_quick_grid(app, rt, *page, m, keys_on);
+    case PageKind::OptionRoot: return update_option(app, rt, *page, m, keys_on);
+    case PageKind::ReplayTheaterRoot: return update_replay_theater(app, rt, *page, m, keys_on);
+    case PageKind::LobbyRoot: return update_lobby(app, rt, *page, m, keys_on);
+    case PageKind::HomeRoot: return update_home(app, rt, *page, m, keys_on);
     default: return Action::None;
     }
 }
@@ -1343,7 +1637,7 @@ DspecMenuUi::Action DspecMenuUi::update_course(App& app, Runtime& rt, LiveWidget
     return Action::None;
 }
 
-void DspecMenuUi::render(App& app, Runtime& rt, Ui& ui) {
+void DspecMenuUi::render(App& app, Runtime& rt, Ui& ui, MenuCars* cars) {
     ensure_renderer(ui.renderer());
     const PageKind kind = page_kind(&rt, true);
     LiveWidget* page = rt.current_page();
@@ -1353,6 +1647,14 @@ void DspecMenuUi::render(App& app, Runtime& rt, Ui& ui) {
     case PageKind::GameRoot: render_game(app, rt, *page, ui); break;
     case PageKind::CategoryRoot: render_category(app, rt, *page, ui); break;
     case PageKind::CourseRoot: render_course(app, rt, *page, ui); break;
+    case PageKind::MakerRoot: render_maker(app, rt, *page, ui); break;
+    case PageKind::CarRoot: render_car(app, rt, *page, ui, cars, false); break;
+    case PageKind::SettingPopup: render_setting_popup(app, rt, *page, ui, cars); break;
+    case PageKind::QuickGrid: render_quick_grid(app, rt, *page, ui); break;
+    case PageKind::OptionRoot: render_option(app, rt, *page, ui); break;
+    case PageKind::ReplayTheaterRoot: render_replay_theater(app, rt, *page, ui); break;
+    case PageKind::LobbyRoot: render_lobby(app, rt, *page, ui); break;
+    case PageKind::HomeRoot: render_home(app, rt, *page, ui); break;
     default: break;
     }
 }
@@ -1877,34 +2179,21 @@ void DspecMenuUi::render_course(App& app, Runtime& rt, LiveWidget& page, Ui& ui)
         ui.text_right(S.right() - edge_pad, 7.0f, idx_buf, Color{216, 224, 236, 232});
     }
 
-    // 3. Resolve live course metadata (Name, Length, Elevation, Best A-Spec, Has Reverse)
-    menu::Project* proj = rt.project_of(page);
-    std::string full_name;
-    if (proj && !cur_label.empty()) {
-        full_name = proj->translate("CourseName", cur_label);
-        if (full_name.empty()) full_name = proj->translate("CourseNameTitle", cur_label);
-        if (full_name.empty()) full_name = proj->translate("CourseNameCaption", cur_label);
-    }
-    if (full_name.empty() && sel >= 0 && sel < n) {
-        full_name = read_widget_text(rt, &page, rows[static_cast<std::size_t>(sel)].get());
-    }
-    if (full_name.empty() && !cur_label.empty()) full_name = humanize_course_label(cur_label);
+    // 3. Resolve live course metadata (Official Name, Unified Length, Elevation, Best A-Spec, Has Reverse)
+    const LiveWidget* cur_row = (sel >= 0 && sel < n) ? rows[static_cast<std::size_t>(sel)].get() : nullptr;
+    const std::string full_name = resolve_course_name(app, rt, page, cur_label, cur_row);
 
-    float length_m = 0.0f;
+    float length_m = resolve_course_length(app, rt, cur_label);
     float elev_m = 0.0f;
     bool has_reverse = false;
     if (!cur_label.empty()) {
         const script::Value cd = rt.vm().attribute(rt.vm().lookup("ArcadeProject::CourseData"), cur_label);
         if (cd.p) {
-            const script::Value lv = rt.vm().attribute(cd, "length");
-            if (lv.is_number() && lv.as_float() > 1.0f) length_m = lv.as_float();
             const script::Value hv = rt.vm().attribute(cd, "height");
             if (hv.is_number() && hv.as_float() > 0.05f) elev_m = hv.as_float();
             has_reverse = rt.vm().attribute(cd, "has_reverse").truthy();
         }
         const SectorMap& sm = load_sector_map(app, cur_label);
-        if (length_m <= 1.0f && sm.length_m > 1.0f) length_m = sm.length_m;
-        if (length_m <= 1.0f) length_m = track_preview_.length_m(app, cur_label);
         if (elev_m < 0.05f && sm.elev_m > 0.05f) elev_m = sm.elev_m;
     }
     course_has_reverse_ = has_reverse;
@@ -1937,20 +2226,22 @@ void DspecMenuUi::render_course(App& app, Runtime& rt, LiveWidget& page, Ui& ui)
     const float map_y = 42.0f;
     const float hero_max_w = std::max(210.0f, map_x - hx - 16.0f);
 
-    // Optional official circuit logo floating cleanly above title
-    float title_y = 56.0f;
+    // Optional official circuit logo floating cleanly above category label (zero overlap!)
+    float cat_y = 44.0f;
+    float title_y = 57.0f;
     if (!cur_label.empty()) {
-        const SDL_FRect logo_dst{hx, 34.0f, 118.0f, 34.0f};
+        const SDL_FRect logo_dst{hx, 30.0f, 112.0f, 28.0f};
         if (track_preview_.draw_logo(app, cur_label, logo_dst)) {
-            title_y = 74.0f;
+            cat_y = 63.0f;
+            title_y = 76.0f;
         }
     }
 
-    ui.text(hx, title_y - 12.0f, cat_lbl, Color{196, 206, 222, 225});
+    ui.text(hx, cat_y, cat_lbl, Color{196, 206, 222, 225});
     draw_shadow_big(ui, hx, title_y, Ui::clip(to_upper(full_name), hero_max_w * 0.5f), 2, Color{252, 254, 255, 255});
 
     // Sleek Anti-Aliased Glass Spec Strip (LENGTH | ELEVATION | BEST A-SPEC)
-    const float spec_y = title_y + 26.0f;
+    const float spec_y = title_y + 24.0f;
     const float spec_w = std::min(336.0f, hero_max_w);
     const float spec_h = 34.0f;
     draw_aa_fill(r, hx, spec_y, spec_w, spec_h, 4.0f, Color{12, 15, 21, 208});
@@ -1970,7 +2261,7 @@ void DspecMenuUi::render_course(App& app, Runtime& rt, LiveWidget& page, Ui& ui)
     }
 
     // Normal / Reverse Direction Pills directly beneath spec strip
-    const float dir_y = spec_y + spec_h + 9.0f;
+    const float dir_y = spec_y + spec_h + 8.0f;
     if (has_reverse) {
         const bool norm_act = !course_in_dir_mode_ || !course_dir_reverse_;
         const bool rev_act = course_in_dir_mode_ && course_dir_reverse_;
@@ -2035,12 +2326,8 @@ void DspecMenuUi::render_course(App& app, Runtime& rt, LiveWidget& page, Ui& ui)
         if (!is_sel) ui.fill(card.x, card.y, card.w, card.h, Color{8, 10, 15, 76});
         dspec::draw_grad_v(r, card.x, card.bottom() - 34.0f, card.w, 34.0f, Color{6, 8, 12, 0}, Color{6, 8, 12, 238});
 
-        std::string sname;
-        if (proj && !cl.empty()) sname = proj->translate("CourseNameShort", cl);
-        if (sname.empty()) sname = read_widget_text(rt, &page, rows[static_cast<std::size_t>(idx)].get());
-        if (sname.empty() && !cl.empty()) sname = humanize_course_label(cl);
-
-        const float clen = cl.empty() ? 0.0f : track_preview_.length_m(app, cl);
+        const std::string sname = resolve_course_name(app, rt, page, cl, rows[static_cast<std::size_t>(idx)].get());
+        const float clen = resolve_course_length(app, rt, cl);
         ui.text(card.x + 6.5f, card.bottom() - 21.0f, Ui::clip(to_upper(sname), card.w - 13.0f),
                 is_sel ? Color{252, 254, 255, 255} : Color{206, 214, 226, 226});
         ui.text(card.x + 6.5f, card.bottom() - 10.5f, format_length_km(clen), Color{176, 184, 200, 214});

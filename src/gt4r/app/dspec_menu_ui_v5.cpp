@@ -1,0 +1,2784 @@
+#include "gt4r/app/dspec_menu_ui.h"
+
+#include "gt4r/app/app.h"
+#include "gt4r/app/dspec_ui.h"
+#include "gt4r/app/menu_cars.h"
+#include "gt4r/audio/app_sound.h"
+#include "gt4r/formats/db/specdb.h"
+#include "gt4r/menu/faces_frame.h"
+#include "gt4r/menu/game.h"
+#include "gt4r/menu/project.h"
+#include "gt4r/menu/race_natives.h"
+#include "gt4r/menu/runtime.h"
+#include "gt4r/menu/runtime_internal.h"
+#include "gt4r/menu/wide_page.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <set>
+#include <sstream>
+
+namespace gt4r {
+
+namespace dspec_art {
+extern const unsigned char kTitleBgPng[];
+extern const std::size_t kTitleBgPng_size;
+extern const unsigned char kArcadeBgPng[];
+extern const std::size_t kArcadeBgPng_size;
+extern const unsigned char kCardGaragePng[];
+extern const std::size_t kCardGaragePng_size;
+extern const unsigned char kCardSinglePng[];
+extern const std::size_t kCardSinglePng_size;
+extern const unsigned char kCard2PPng[];
+extern const std::size_t kCard2PPng_size;
+} // namespace dspec_art
+
+namespace {
+
+using gt3r::Color;
+using gt3r::MenuInput;
+using gt3r::PadButton;
+using gt3r::PointerInput;
+using gt3r::Ui;
+using gt3r::UiRect;
+using menu::LiveWidget;
+using menu::Runtime;
+
+std::string to_upper_v5(std::string s) {
+    for (char& ch : s) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+    return s;
+}
+
+std::string to_lower_v5(std::string s) {
+    for (char& ch : s) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    return s;
+}
+
+std::string trim_v5(std::string s) {
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.erase(0, 1);
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.pop_back();
+    return s;
+}
+
+std::string format_commas_v5(s64 v) {
+    const bool neg = v < 0;
+    std::string raw = std::to_string(neg ? -v : v);
+    std::string out;
+    out.reserve(raw.size() + raw.size() / 3 + 1);
+    for (size_t i = 0; i < raw.size(); ++i) {
+        if (i > 0 && (raw.size() - i) % 3 == 0) out.push_back(',');
+        out.push_back(raw[i]);
+    }
+    return neg ? ("-" + out) : out;
+}
+
+bool scripts_ready_v5(Runtime& rt) {
+    const script::Value mask = rt.vm().attribute(rt.context(), "event_mask");
+    if (mask.is_number() && mask.as_float() == 0) return false;
+    const int phase = menu::transition_phase(rt.vm().attribute(rt.context(), "transition"));
+    if (phase == 0 || phase == 1) return false;
+    return rt.fade_cover() <= 0.01f;
+}
+
+std::string widget_text_v5(Runtime& rt, const LiveWidget* page, const LiveWidget* w) {
+    if (!w) return {};
+    auto from_face = [&](const LiveWidget& f) -> std::string {
+        if (const std::string s = f.data.text("text"); !s.empty()) return s;
+        if (const std::string s = f.data.text("value"); !s.empty()) return s;
+        if (const std::string key = f.data.text("key"); !key.empty() && page) {
+            if (menu::Project* proj = rt.project_of(*page)) {
+                const std::string kp = f.data.text("key_page");
+                const std::string page_path = kp.empty() ? page->path() : (proj->module_name() + "::" + kp);
+                const std::string tr = proj->translate(page_path, key);
+                if (!tr.empty() && tr != key) return tr;
+            }
+        }
+        return {};
+    };
+    if (w->is("TextFace") || w->is("ToolTipFace") || w->is("TextBoxFace")) return from_face(*w);
+    for (const char* nm : {"label", "labelf", "Name", "name", "title", "TextFace", "tip", "value"}) {
+        if (const auto c = w->child(nm)) {
+            if (const std::string s = widget_text_v5(rt, page, c.get()); !s.empty()) return s;
+        }
+    }
+    for (const auto& c : w->children) {
+        if (!c || !c->visible()) continue;
+        if (c->is("TextFace") || c->is("ToolTipFace")) {
+            if (const std::string s = from_face(*c); !s.empty()) return s;
+        }
+    }
+    for (const auto& c : w->children) {
+        if (!c || !c->visible()) continue;
+        if (const std::string s = widget_text_v5(rt, page, c.get()); !s.empty()) return s;
+    }
+    return {};
+}
+
+std::string tooltip_of(Runtime& rt, const LiveWidget& page) {
+    if (const auto tt = page.child("ToolTip")) {
+        if (const auto tip = tt->child("tip")) {
+            return trim_v5(widget_text_v5(rt, &page, tip.get()));
+        }
+        return trim_v5(widget_text_v5(rt, &page, tt.get()));
+    }
+    return {};
+}
+
+bool find_image_face(const LiveWidget& w, std::string& out_path, bool& out_disk) {
+    if (w.is("ImageFace")) {
+        const std::string p = w.data.text("image_path");
+        if (!p.empty()) {
+            out_path = p;
+            out_disk = w.data.number("from_disk") != 0;
+            return true;
+        }
+    }
+    for (const char* nm : {"bg", "image", "ImageFace", "icon", "Icon", "thumb", "logo"}) {
+        if (const auto c = w.child(nm)) {
+            if (c->is("ImageFace")) {
+                const std::string p = c->data.text("image_path");
+                if (!p.empty()) {
+                    out_path = p;
+                    out_disk = c->data.number("from_disk") != 0;
+                    return true;
+                }
+            }
+        }
+    }
+    for (const auto& c : w.children) {
+        if (c && c->visible() && find_image_face(*c, out_path, out_disk)) return true;
+    }
+    return false;
+}
+
+const LiveWidget* find_first_type(const LiveWidget& w, const char* type_name) {
+    if (w.is(type_name)) return &w;
+    for (const auto& c : w.children) {
+        if (!c) continue;
+        if (const LiveWidget* found = find_first_type(*c, type_name)) return found;
+    }
+    return nullptr;
+}
+
+void draw_shadow_big_v5(Ui& ui, float x, float y, const std::string& s, int scale, Color fg) {
+    ui.text_big(x + 1.0f, y + 1.2f, s, scale, Color{0, 0, 0, 175});
+    ui.text_big(x, y, s, scale, fg);
+}
+
+void draw_chevron_r(SDL_Renderer* r, float cx, float cy, float sz, Color c) {
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+    const float x0 = cx - sz * 0.5f, x1 = cx + sz * 0.45f;
+    for (float ox : {0.0f, 0.7f}) {
+        SDL_RenderLine(r, x0 + ox, cy - sz, x1 + ox, cy);
+        SDL_RenderLine(r, x1 + ox, cy, x0 + ox, cy + sz);
+    }
+}
+
+void draw_chevron_l(SDL_Renderer* r, float cx, float cy, float sz, Color c) {
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+    const float x0 = cx + sz * 0.5f, x1 = cx - sz * 0.45f;
+    for (float ox : {0.0f, 0.7f}) {
+        SDL_RenderLine(r, x0 + ox, cy - sz, x1 + ox, cy);
+        SDL_RenderLine(r, x1 + ox, cy, x0 + ox, cy + sz);
+    }
+}
+
+// Crisp minimalist vector icons for OptionRoot / HomeRoot / ReplayTheaterRoot (no pixelated PS2 bitmaps)
+void draw_option_icon(Ui& ui, const std::string& key, float cx, float cy, float sz, Color c) {
+    SDL_Renderer* r = ui.renderer();
+    if (!r) return;
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+    const std::string low = to_lower_v5(key);
+    const float h = sz * 0.5f;
+
+    if (low.find("audio") != std::string::npos || low.find("sound") != std::string::npos) {
+        // Speaker + sound waves
+        ui.fill(cx - h * 0.85f, cy - h * 0.32f, h * 0.45f, h * 0.64f, c);
+        SDL_RenderLine(r, cx - h * 0.4f, cy - h * 0.32f, cx + h * 0.1f, cy - h * 0.72f);
+        SDL_RenderLine(r, cx + h * 0.1f, cy - h * 0.72f, cx + h * 0.1f, cy + h * 0.72f);
+        SDL_RenderLine(r, cx + h * 0.1f, cy + h * 0.72f, cx - h * 0.4f, cy + h * 0.32f);
+        SDL_RenderLine(r, cx + h * 0.42f, cy - h * 0.38f, cx + h * 0.52f, cy);
+        SDL_RenderLine(r, cx + h * 0.52f, cy, cx + h * 0.42f, cy + h * 0.38f);
+        SDL_RenderLine(r, cx + h * 0.70f, cy - h * 0.62f, cx + h * 0.84f, cy);
+        SDL_RenderLine(r, cx + h * 0.84f, cy, cx + h * 0.70f, cy + h * 0.62f);
+    } else if (low.find("screen") != std::string::npos || low.find("display") != std::string::npos || low.find("layar") != std::string::npos) {
+        // Monitor frame + stand
+        ui.frame(cx - h * 0.88f, cy - h * 0.65f, h * 1.76f, h * 1.12f, c);
+        ui.fill(cx - h * 0.12f, cy + h * 0.47f, h * 0.24f, h * 0.28f, c);
+        ui.fill(cx - h * 0.48f, cy + h * 0.72f, h * 0.96f, h * 0.14f, c);
+    } else if (low.find("picture") != std::string::npos || low.find("quality") != std::string::npos || low.find("gambar") != std::string::npos) {
+        // Sun / contrast icon
+        ui.fill_circle(cx, cy, h * 0.42f, c);
+        for (int i = 0; i < 8; ++i) {
+            const float a = float(i) * 0.785398f;
+            SDL_RenderLine(r, cx + std::cos(a) * h * 0.62f, cy + std::sin(a) * h * 0.62f,
+                           cx + std::cos(a) * h * 0.92f, cy + std::sin(a) * h * 0.92f);
+        }
+    } else if (low.find("replay") != std::string::npos) {
+        // Play triangle inside frame
+        ui.frame(cx - h * 0.82f, cy - h * 0.62f, h * 1.64f, h * 1.24f, c);
+        SDL_RenderLine(r, cx - h * 0.22f, cy - h * 0.34f, cx + h * 0.38f, cy);
+        SDL_RenderLine(r, cx + h * 0.38f, cy, cx - h * 0.22f, cy + h * 0.34f);
+        SDL_RenderLine(r, cx - h * 0.22f, cy + h * 0.34f, cx - h * 0.22f, cy - h * 0.34f);
+    } else if (low.find("photo") != std::string::npos || low.find("foto") != std::string::npos) {
+        // Camera silhouette
+        ui.frame(cx - h * 0.82f, cy - h * 0.45f, h * 1.64f, h * 1.05f, c);
+        ui.fill(cx - h * 0.32f, cy - h * 0.70f, h * 0.64f, h * 0.25f, c);
+        ui.fill_circle(cx, cy + h * 0.08f, h * 0.32f, c);
+    } else if (low.find("2p") != std::string::npos || low.find("split") != std::string::npos || low.find("battle") != std::string::npos) {
+        // Split-screen 2P icon
+        ui.frame(cx - h * 0.85f, cy - h * 0.62f, h * 1.70f, h * 1.24f, c);
+        ui.fill(cx - h * 0.85f, cy - 0.6f, h * 1.70f, 1.2f, c);
+    } else if (low.find("lan") != std::string::npos || low.find("net") != std::string::npos) {
+        // Network nodes
+        ui.frame(cx - h * 0.25f, cy - h * 0.75f, h * 0.50f, h * 0.42f, c);
+        ui.frame(cx - h * 0.82f, cy + h * 0.22f, h * 0.48f, h * 0.42f, c);
+        ui.frame(cx + h * 0.34f, cy + h * 0.22f, h * 0.48f, h * 0.42f, c);
+        SDL_RenderLine(r, cx, cy - h * 0.33f, cx, cy + h * 0.02f);
+        SDL_RenderLine(r, cx - h * 0.58f, cy + h * 0.02f, cx + h * 0.58f, cy + h * 0.02f);
+        SDL_RenderLine(r, cx - h * 0.58f, cy + h * 0.02f, cx - h * 0.58f, cy + h * 0.22f);
+        SDL_RenderLine(r, cx + h * 0.58f, cy + h * 0.02f, cx + h * 0.58f, cy + h * 0.22f);
+    } else if (low.find("course") != std::string::npos || low.find("track") != std::string::npos) {
+        // Circuit loop
+        ui.frame(cx - h * 0.72f, cy - h * 0.52f, h * 1.44f, h * 1.04f, c);
+        ui.fill_circle(cx - h * 0.3f, cy - h * 0.52f, 2.0f, c);
+    } else if (low.find("controller") != std::string::npos || low.find("setting") != std::string::npos) {
+        // Sliders
+        for (int i = -1; i <= 1; ++i) {
+            const float ly = cy + float(i) * h * 0.50f;
+            SDL_RenderLine(r, cx - h * 0.78f, ly, cx + h * 0.78f, ly);
+            const float kx = cx + (i == 0 ? h * 0.32f : -h * 0.28f);
+            ui.fill_circle(kx, ly, 2.2f, c);
+        }
+    } else {
+        // Motorsport checkered flag / steering wheel default
+        ui.frame(cx - h * 0.72f, cy - h * 0.62f, h * 1.44f, h * 1.24f, c);
+        ui.fill(cx - h * 0.72f, cy - h * 0.62f, h * 0.72f, h * 0.62f, c);
+        ui.fill(cx, cy, h * 0.72f, h * 0.62f, c);
+    }
+}
+
+// Draw a GT4 ColorChipFace swatch natively as a clean pill / bar
+void draw_gt_color_chip(Ui& ui, const LiveWidget& chip_widget, const UiRect& dst) {
+    const std::array<u32, 4> word = menu::chip_words(chip_widget.data);
+    int n = 0;
+    for (const u32 v : word) n += (v >> 24) & 1;
+    if (n <= 0) {
+        ui.fill(dst.x, dst.y, dst.w, dst.h, Color{140, 148, 162, 255});
+        return;
+    }
+    const bool reversed = ((word[0] >> 27) & 1) != 0;
+    static const float ends[4][4] = {{1, 1, 1, 1}, {0.5f, 1, 1, 1}, {0.5f, 0.75f, 1, 1}, {0.5f, 0.75f, 0.875f, 1}};
+    float from = 0.0f;
+    for (int i = 0; i < n; ++i) {
+        const float to = ends[n - 1][i];
+        const float y0 = reversed ? 1.0f - to : from;
+        const float y1 = reversed ? 1.0f - from : to;
+        const u32 v = word[static_cast<std::size_t>(i)];
+        const Color col{u8(v & 0xFF), u8((v >> 8) & 0xFF), u8((v >> 16) & 0xFF), 255};
+        ui.fill(dst.x, dst.y + dst.h * y0, dst.w, std::max(1.0f, dst.h * (y1 - y0)), col);
+        from = to;
+    }
+    // Subtle top specular sheen
+    ui.fill(dst.x, dst.y, dst.w, dst.h * 0.28f, Color{255, 255, 255, 42});
+}
+
+// Parse drivetrain / power / torque from CarRoot's tooltip ("Type: MR  Power: 764HP/6000rpm  Torque: ...")
+struct ParsedCarStats {
+    std::string drivetrain = "--";
+    std::string power = "--";
+    std::string torque = "--";
+    std::string weight = "--";
+    float power_num = 0.0f;
+    float torque_num = 0.0f;
+    float weight_num = 0.0f;
+};
+
+ParsedCarStats parse_car_stats(const std::string& tip, db::Database* db, const std::string& car_code) {
+    ParsedCarStats s;
+    auto extract_after = [&](const char* key) -> std::string {
+        const std::string low = to_lower_v5(tip);
+        const std::string k = to_lower_v5(key);
+        const size_t pos = low.find(k);
+        if (pos == std::string::npos) return {};
+        size_t start = pos + k.size();
+        while (start < tip.size() && (tip[start] == ' ' || tip[start] == ':')) ++start;
+        size_t end = tip.size();
+        for (const char* stop : {"Power:", "Torque:", "Weight:", "Type:", "Drivetrain:", "  "}) {
+            if (to_lower_v5(stop) == k) continue;
+            const size_t p = low.find(to_lower_v5(stop), start);
+            if (p != std::string::npos && p < end) end = p;
+        }
+        return trim_v5(tip.substr(start, end - start));
+    };
+    if (const std::string dt = extract_after("Type:"); !dt.empty()) s.drivetrain = dt;
+    if (const std::string pw = extract_after("Power:"); !pw.empty()) s.power = pw;
+    if (const std::string tq = extract_after("Torque:"); !tq.empty()) s.torque = tq;
+    if (const std::string wt = extract_after("Weight:"); !wt.empty()) s.weight = wt;
+
+    auto first_float = [](const std::string& str) -> float {
+        const char* p = str.c_str();
+        while (*p && !std::isdigit(static_cast<unsigned char>(*p))) ++p;
+        if (!*p) return 0.0f;
+        return float(std::atof(p));
+    };
+    s.power_num = first_float(s.power);
+    s.torque_num = first_float(s.torque);
+    s.weight_num = first_float(s.weight);
+
+    // Strip rpm tail if too wide for crisp telemetry readout (keep numeric + unit clean)
+    auto short_val = [](const std::string& v) -> std::string {
+        const size_t sl = v.find('/');
+        if (sl != std::string::npos) return trim_v5(v.substr(0, sl));
+        return v;
+    };
+    s.power = short_val(s.power);
+    s.torque = short_val(s.torque);
+
+    // Pull exact weight from GT4 SpecDB CHASSIS table if tooltip omitted weight
+    if (s.weight_num <= 0.0f && db && !car_code.empty()) {
+        if (const db::Table* ch_tbl = db->table("CHASSIS")) {
+            for (const db::CarEntry& ce : db->cars()) {
+                if (ce.label == car_code) {
+                    if (const ByteSpan ch = ch_tbl->row(ce.id); ch.size() >= 0x20) {
+                        const u16 mass = u16(ch[0x18]) | (u16(ch[0x19]) << 8);
+                        if (mass >= 250 && mass <= 4000) {
+                            s.weight_num = float(mass);
+                            s.weight = std::to_string(mass) + " KG";
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    return s;
+}
+
+// ============================================================================
+// MakerRoot data collection helper (GT7 Brand Central — Opsi 1)
+// ============================================================================
+struct MakerItem {
+    std::shared_ptr<LiveWidget> widget;
+    std::string key;
+    std::string image_path;
+    bool from_disk = false;
+    float orig_x = 0.0f;
+    float orig_y = 0.0f;
+    int country_idx = 0;
+};
+
+struct MakerCountry {
+    std::string code;
+    std::string flag_path;
+    bool flag_disk = false;
+    float orig_y = 0.0f;
+};
+
+struct MakerPageData {
+    std::vector<std::shared_ptr<LiveWidget>> tabs;
+    std::vector<MakerCountry> countries;
+    std::vector<MakerItem> makers;
+};
+
+std::string country_code_from_flag(const std::string& path, int fallback_idx) {
+    const std::string low = to_lower_v5(path);
+    if (low.find("us") != std::string::npos || low.find("america") != std::string::npos) return "USA";
+    if (low.find("jp") != std::string::npos || low.find("japan") != std::string::npos) return "JPN";
+    if (low.find("fr") != std::string::npos || low.find("france") != std::string::npos) return "FRA";
+    if (low.find("de") != std::string::npos || low.find("ger") != std::string::npos) return "GER";
+    if (low.find("it") != std::string::npos || low.find("italy") != std::string::npos) return "ITA";
+    if (low.find("gb") != std::string::npos || low.find("uk") != std::string::npos) return "GBR";
+    if (low.find("au") != std::string::npos) return "AUS";
+    if (low.find("kr") != std::string::npos || low.find("kor") != std::string::npos) return "KOR";
+    if (low.find("se") != std::string::npos || low.find("swe") != std::string::npos) return "SWE";
+    if (low.find("es") != std::string::npos || low.find("spa") != std::string::npos) return "ESP";
+    if (low.find("nl") != std::string::npos || low.find("hol") != std::string::npos) return "NED";
+    if (low.find("be") != std::string::npos || low.find("bel") != std::string::npos) return "BEL";
+    static const char* kFallback[8] = {"USA", "JPN", "FRA", "GER", "ITA", "GBR", "AUS", "KOR"};
+    return kFallback[fallback_idx % 8];
+}
+
+MakerPageData collect_maker_data(LiveWidget& page) {
+    MakerPageData out;
+    const auto scroll = page.child("ScrollWindow");
+    const auto clip = scroll ? scroll->child("clip") : nullptr;
+    const auto space = clip ? clip->child("space") : nullptr;
+
+    // 1. Collect top tabs (focusable widgets outside ScrollWindow, e.g. By Make / By Era / Favorites)
+    const auto cands = menu::focus_candidates(page, false);
+    for (const auto& c : cands) {
+        if (!c.widget || !c.widget->visible()) continue;
+        bool in_scroll = false;
+        for (const LiveWidget* up = c.widget.get(); up; up = up->parent_widget()) {
+            if (up == scroll.get() || up == space.get()) {
+                in_scroll = true;
+                break;
+            }
+        }
+        if (!in_scroll) {
+            out.tabs.push_back(c.widget);
+        }
+    }
+
+    // 2. Collect makers & country flags from ScrollWindow::clip::space
+    if (space) {
+        for (const auto& w : space->children) {
+            if (!w || !w->visible()) continue;
+            const auto g = w->data.rect("geometry");
+            const float gx = g ? g->x : 0.0f;
+            const float gy = g ? g->y : 0.0f;
+            std::string img_p;
+            bool img_d = false;
+            find_image_face(*w, img_p, img_d);
+            if (w->can_focus()) {
+                MakerItem mi;
+                mi.widget = w;
+                mi.key = w->name;
+                mi.image_path = img_p;
+                mi.from_disk = img_d;
+                mi.orig_x = gx;
+                mi.orig_y = gy;
+                out.makers.push_back(std::move(mi));
+            } else if (!img_p.empty() && gx < 140.0f) {
+                // Country flag badge on left column of space
+                MakerCountry mc;
+                mc.flag_path = img_p;
+                mc.flag_disk = img_d;
+                mc.orig_y = gy;
+                mc.code = country_code_from_flag(img_p, int(out.countries.size()));
+                out.countries.push_back(std::move(mc));
+            }
+        }
+    }
+
+    // Also scan page-level flag column if flags are sibling of ScrollWindow
+    if (out.countries.empty()) {
+        std::vector<float> row_ys;
+        for (const auto& m : out.makers) {
+            bool found = false;
+            for (float ry : row_ys) {
+                if (std::fabs(ry - m.orig_y) < 18.0f) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) row_ys.push_back(m.orig_y);
+        }
+        std::sort(row_ys.begin(), row_ys.end());
+        for (size_t i = 0; i < row_ys.size(); ++i) {
+            MakerCountry mc;
+            mc.orig_y = row_ys[i];
+            mc.code = country_code_from_flag("", int(i));
+            out.countries.push_back(std::move(mc));
+        }
+    } else {
+        std::sort(out.countries.begin(), out.countries.end(),
+                  [](const MakerCountry& a, const MakerCountry& b) { return a.orig_y < b.orig_y; });
+    }
+
+    // Map each maker to nearest country row by orig_y
+    for (auto& m : out.makers) {
+        int best = 0;
+        float best_d = 1e9f;
+        for (size_t i = 0; i < out.countries.size(); ++i) {
+            const float d = std::fabs(m.orig_y - out.countries[i].orig_y);
+            if (d < best_d) best_d = d, best = int(i);
+        }
+        m.country_idx = best;
+    }
+
+    // Sort makers top-to-bottom, left-to-right cleanly
+    std::sort(out.makers.begin(), out.makers.end(), [](const MakerItem& a, const MakerItem& b) {
+        if (a.country_idx != b.country_idx) return a.country_idx < b.country_idx;
+        return a.orig_x < b.orig_x;
+    });
+
+    return out;
+}
+
+std::string maker_display_name(std::string s) {
+    for (char& ch : s) {
+        if (ch == '_') ch = ' ';
+    }
+    return to_upper_v5(s);
+}
+
+// ============================================================================
+// CarRoot data collection helper (AC EVO Paddock Telemetry — Opsi 3)
+// ============================================================================
+struct CarThumbItem {
+    std::shared_ptr<LiveWidget> widget;
+    std::string car_code;
+    std::string image_path;
+    bool from_disk = false;
+    std::string name;
+};
+
+struct CarPageData {
+    std::shared_ptr<LiveWidget> car_face;
+    std::shared_ptr<LiveWidget> car_box;   // SelectBox or ListBox
+    std::shared_ptr<LiveWidget> col_box;   // ColScroll::SelectBox
+    std::vector<CarThumbItem> cars;
+    std::vector<std::shared_ptr<LiveWidget>> colors;
+    int car_sel = 0;
+    int col_sel = 0;
+    bool in_color_mode = false;
+    std::string current_car_code;
+    std::string current_car_name;
+    std::string current_col_name;
+    std::string category_label; // NORMAL / RACING
+    std::string maker_logo_path;
+    bool maker_logo_disk = false;
+    std::string car_logo_path;
+    bool car_logo_disk = false;
+};
+
+CarPageData collect_car_data(Runtime& rt, LiveWidget& page) {
+    CarPageData out;
+    out.car_face = page.child("CarFace");
+    if (out.car_face) out.current_car_code = out.car_face->data.text("car_code");
+    if (out.current_car_code.empty()) {
+        out.current_car_code = rt.vm().lookup("ArcadeProject::CarRoot::current_car").as_string();
+    }
+
+    if (const auto cs = page.child("CarScroll")) {
+        if (const auto nm = cs->child("Name")) out.current_car_name = trim_v5(widget_text_v5(rt, &page, nm.get()));
+        out.car_box = cs->child("SelectBox");
+        if (!out.car_box) out.car_box = cs->child("ListBox");
+        if (!out.car_box) {
+            for (const auto& c : cs->children) {
+                if (c && (c->is("SelectBox") || c->is("ListBox"))) {
+                    out.car_box = c;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (out.car_box) {
+        out.car_sel = std::max(0, out.car_box->index());
+        for (const auto& ch : out.car_box->children) {
+            if (!ch || !ch->visible()) continue;
+            CarThumbItem item;
+            item.widget = ch;
+            find_image_face(*ch, item.image_path, item.from_disk);
+            // Extract car code from piece/car_mini/<code >.img if present
+            const size_t slash = item.image_path.rfind('/');
+            if (slash != std::string::npos) {
+                std::string tail = item.image_path.substr(slash + 1);
+                const size_t dot = tail.find('.');
+                if (dot != std::string::npos) tail.resize(dot);
+                item.car_code = tail;
+            }
+            item.name = trim_v5(widget_text_v5(rt, &page, ch.get()));
+            out.cars.push_back(std::move(item));
+        }
+        if (!out.cars.empty()) out.car_sel = std::clamp(out.car_sel, 0, int(out.cars.size()) - 1);
+    }
+
+    if (const auto col_s = page.child("ColScroll")) {
+        if (const auto nm = col_s->child("Name")) out.current_col_name = trim_v5(widget_text_v5(rt, &page, nm.get()));
+        out.col_box = col_s->child("SelectBox");
+        if (!out.col_box) {
+            for (const auto& c : col_s->children) {
+                if (c && c->is("SelectBox")) {
+                    out.col_box = c;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (out.col_box && out.col_box->visible()) {
+        out.col_sel = std::max(0, out.col_box->index());
+        for (const auto& ch : out.col_box->children) {
+            if (ch && ch->visible()) out.colors.push_back(ch);
+        }
+        if (!out.colors.empty()) out.col_sel = std::clamp(out.col_sel, 0, int(out.colors.size()) - 1);
+    }
+
+    const LiveWidget* foc = rt.focused();
+    if (foc) {
+        if (foc->name == "ColItem" || (out.col_box && foc->parent_widget() == out.col_box.get())) {
+            out.in_color_mode = true;
+        }
+    }
+
+    // Detect category badge ("RACING" / "NORMAL") & official car/maker logo images
+    for (const auto& ch : page.children) {
+        if (!ch || !ch->visible()) continue;
+        const std::string nl = to_lower_v5(ch->name);
+        if (nl.find("category") != std::string::npos || nl.find("type") != std::string::npos || nl.find("kind") != std::string::npos ||
+            nl.find("class") != std::string::npos) {
+            const std::string t = trim_v5(widget_text_v5(rt, &page, ch.get()));
+            if (!t.empty()) out.category_label = to_upper_v5(t);
+        }
+        if (nl.find("logo") != std::string::npos || nl.find("maker") != std::string::npos) {
+            std::string ip;
+            bool id = false;
+            if (find_image_face(*ch, ip, id)) {
+                if (ip.find("car_logo") != std::string::npos || nl.find("car") != std::string::npos) {
+                    out.car_logo_path = ip, out.car_logo_disk = id;
+                } else {
+                    out.maker_logo_path = ip, out.maker_logo_disk = id;
+                }
+            }
+        }
+    }
+    if (out.category_label.empty()) {
+        const std::string nl = to_lower_v5(out.current_car_name + " " + out.current_car_code);
+        if (nl.find("race") != std::string::npos || nl.find("lm") != std::string::npos || nl.find("gt1") != std::string::npos ||
+            nl.find("gt-one") != std::string::npos || nl.find("jgts") != std::string::npos || nl.find("jgtc") != std::string::npos ||
+            nl.find("rally") != std::string::npos || nl.find("dtm") != std::string::npos || nl.find("fgt") != std::string::npos ||
+            nl.find("formula") != std::string::npos) {
+            out.category_label = "RACING";
+        } else {
+            out.category_label = "NORMAL";
+        }
+    }
+    return out;
+}
+
+// ============================================================================
+// SettingPopup (Driving Options — Opsi A Modal) row collector
+// ============================================================================
+struct PopupOptionRow {
+    std::shared_ptr<LiveWidget> widget; // focusable widget (OptionMenu or composite)
+    std::string label;
+    std::string value;
+    bool is_ok = false;
+};
+
+std::vector<PopupOptionRow> collect_popup_rows(Runtime& rt, LiveWidget& page) {
+    std::vector<PopupOptionRow> out;
+    const auto cands = menu::focus_candidates(page, false);
+    for (const auto& c : cands) {
+        if (!c.widget || !c.widget->visible()) continue;
+        PopupOptionRow row;
+        row.widget = c.widget;
+        const std::string nl = to_lower_v5(c.widget->name);
+        if (nl == "ok" || nl.find("start") != std::string::npos || nl.find("decide") != std::string::npos) {
+            row.is_ok = true;
+            row.label = trim_v5(widget_text_v5(rt, &page, c.widget.get()));
+            if (row.label.empty()) row.label = "OK";
+            out.push_back(std::move(row));
+            continue;
+        }
+        // Check parent row for label (e.g. Transmission::label + Transmission::OptionMenu)
+        if (const LiveWidget* par = c.widget->parent_widget()) {
+            if (const auto lbl = par->child("label")) row.label = trim_v5(widget_text_v5(rt, &page, lbl.get()));
+            if (row.label.empty()) {
+                for (const auto& sib : par->children) {
+                    if (sib && sib.get() != c.widget.get() && sib->is("TextFace")) {
+                        const std::string t = trim_v5(widget_text_v5(rt, &page, sib.get()));
+                        if (!t.empty()) {
+                            row.label = t;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (row.label.empty()) row.label = maker_display_name(c.widget->name);
+        row.value = trim_v5(widget_text_v5(rt, &page, c.widget.get()));
+        if (row.value.empty() && c.widget->is("OptionMenu")) {
+            const int idx = c.widget->index();
+            if (const auto pop = c.widget->child("popup")) {
+                if (const auto vb = pop->child("vbox")) {
+                    if (idx >= 0 && idx < int(vb->children.size())) {
+                        row.value = trim_v5(widget_text_v5(rt, &page, vb->children[static_cast<std::size_t>(idx)].get()));
+                    }
+                }
+            }
+        }
+        out.push_back(std::move(row));
+    }
+    return out;
+}
+
+// ============================================================================
+// Tire badge color & short label for Pre-Race Starting Grid (Opsi B: F1 Grid)
+// ============================================================================
+Color tire_badge_color(const std::string& tire) {
+    const std::string t = to_upper_v5(tire);
+    if (t.find("RS") != std::string::npos || t == "S" || t.find("R4") != std::string::npos || t.find("R5") != std::string::npos)
+        return Color{226, 48, 56, 255}; // Soft Red
+    if (t.find("RM") != std::string::npos || t == "M" || t.find("R3") != std::string::npos)
+        return Color{242, 198, 52, 255}; // Medium Gold
+    if (t.find("RH") != std::string::npos || t == "H" || t.find("R1") != std::string::npos || t.find("R2") != std::string::npos)
+        return Color{238, 242, 248, 255}; // Hard White
+    if (t.find("SS") != std::string::npos || t.find("SM") != std::string::npos || t.find("SH") != std::string::npos)
+        return Color{64, 194, 246, 255}; // Sports Cyan
+    return Color{154, 166, 186, 255};
+}
+
+Color car_accent_color(const std::string& car_name, int idx) {
+    const std::string l = to_lower_v5(car_name);
+    if (l.find("toyota") != std::string::npos || l.find("ferrari") != std::string::npos || l.find("honda") != std::string::npos)
+        return Color{226, 46, 56, 255};
+    if (l.find("nissan") != std::string::npos || l.find("subaru") != std::string::npos || l.find("ford") != std::string::npos ||
+        l.find("peugeot") != std::string::npos)
+        return Color{56, 146, 246, 255};
+    if (l.find("mercedes") != std::string::npos || l.find("amg") != std::string::npos || l.find("audi") != std::string::npos ||
+        l.find("bmw") != std::string::npos)
+        return Color{196, 208, 224, 255};
+    if (l.find("mazda") != std::string::npos || l.find("aston") != std::string::npos || l.find("jaguar") != std::string::npos ||
+        l.find("lotus") != std::string::npos)
+        return Color{46, 198, 132, 255};
+    if (l.find("porsche") != std::string::npos || l.find("ruf") != std::string::npos || l.find("lamborghini") != std::string::npos ||
+        l.find("panoz") != std::string::npos)
+        return Color{242, 188, 52, 255};
+    static const Color kPal[6] = {
+        Color{226, 46, 56, 255},  Color{56, 146, 246, 255}, Color{46, 198, 132, 255},
+        Color{242, 188, 52, 255}, Color{196, 208, 224, 255}, Color{240, 128, 54, 255},
+    };
+    return kPal[idx % 6];
+}
+
+} // namespace
+
+// ============================================================================
+// 1. MakerRoot — Opsi 1: GT7 Brand Central
+// ============================================================================
+DspecMenuUi::Action DspecMenuUi::update_maker(App& app, Runtime& rt, LiveWidget& page, const MenuInput& m, bool keys_on) {
+    const bool ready = keys_on && scripts_ready_v5(rt);
+    const MakerPageData data = collect_maker_data(page);
+
+    for (const PointerInput::Action& a : app.pointer()) {
+        if (!ready) continue;
+        if (a.kind == PointerInput::Action::Kind::Click) {
+            if (maker_back_btn_.w > 0 && maker_back_btn_.contains(a.x, a.y)) {
+                begin_fade_nav(rt, int(menu::Key::Cancel));
+                return Action::None;
+            }
+            if (const gt3r::HitArea* th = maker_tab_hits_.at(a.x, a.y)) {
+                const int tidx = th->id;
+                if (tidx >= 0 && tidx < int(data.tabs.size())) {
+                    rt.set_focus(page, data.tabs[static_cast<std::size_t>(tidx)]);
+                    rt.key(menu::Key::Accept);
+                    return Action::None;
+                }
+            }
+            if (const gt3r::HitArea* ch = maker_country_hits_.at(a.x, a.y)) {
+                const int cidx = ch->id; // -1 = ALL, >= 0 = country index
+                maker_country_filter_ = (maker_country_filter_ == cidx) ? -1 : cidx;
+                maker_scroll_row_ = 0;
+                if (audio::AppSound* s = app.sound()) s->menu().play("cursor");
+                // Move focus to first maker matching new country filter
+                for (const auto& mi : data.makers) {
+                    if (maker_country_filter_ < 0 || mi.country_idx == maker_country_filter_) {
+                        rt.set_focus(page, mi.widget);
+                        break;
+                    }
+                }
+                return Action::None;
+            }
+        }
+        if (a.kind == PointerInput::Action::Kind::Hover || a.kind == PointerInput::Action::Kind::Click) {
+            if (const gt3r::HitArea* h = maker_hits_.at(a.x, a.y)) {
+                const int midx = h->id;
+                if (midx >= 0 && midx < int(data.makers.size())) {
+                    const auto& target = data.makers[static_cast<std::size_t>(midx)].widget;
+                    const bool was = (rt.focused() == target.get());
+                    if (!was) {
+                        rt.set_focus(page, target);
+                        rt.navigate_sound(page);
+                    }
+                    if (a.kind == PointerInput::Action::Kind::Click && (!a.finger || was)) {
+                        begin_fade_nav(rt, int(menu::Key::Accept));
+                        return Action::None;
+                    }
+                }
+            }
+        } else if (a.kind == PointerInput::Action::Kind::Back) {
+            begin_fade_nav(rt, int(menu::Key::Cancel));
+            return Action::None;
+        }
+    }
+
+    if (!ready) return Action::None;
+
+    // Build visible filtered list for smooth 5-column grid navigation
+    std::vector<int> vis;
+    vis.reserve(data.makers.size());
+    int cur_vis = -1;
+    const LiveWidget* foc = rt.focused();
+    bool focus_on_tab = false;
+    int tab_idx = -1;
+    for (size_t i = 0; i < data.tabs.size(); ++i) {
+        if (foc == data.tabs[i].get()) {
+            focus_on_tab = true;
+            tab_idx = int(i);
+            break;
+        }
+    }
+    for (size_t i = 0; i < data.makers.size(); ++i) {
+        if (maker_country_filter_ >= 0 && data.makers[i].country_idx != maker_country_filter_) continue;
+        if (foc == data.makers[i].widget.get()) cur_vis = int(vis.size());
+        vis.push_back(int(i));
+    }
+
+    // L1 / R1 cycles country filter smoothly
+    if (m.pressed(PadButton::L1) || m.pressed(PadButton::R1)) {
+        const int nc = int(data.countries.size());
+        if (nc > 0) {
+            if (m.pressed(PadButton::R1)) {
+                maker_country_filter_ = (maker_country_filter_ + 1 >= nc) ? -1 : maker_country_filter_ + 1;
+            } else {
+                maker_country_filter_ = (maker_country_filter_ <= -1) ? (nc - 1) : (maker_country_filter_ - 1);
+            }
+            maker_scroll_row_ = 0;
+            for (const auto& mi : data.makers) {
+                if (maker_country_filter_ < 0 || mi.country_idx == maker_country_filter_) {
+                    rt.set_focus(page, mi.widget);
+                    rt.navigate_sound(page);
+                    break;
+                }
+            }
+            return Action::None;
+        }
+    }
+
+    const int dh = m.horizontal();
+    const int dv = m.vertical();
+    constexpr int kCols = 5;
+
+    if (focus_on_tab) {
+        if (dh != 0 && !data.tabs.empty()) {
+            const int nt = std::clamp(tab_idx + dh, 0, int(data.tabs.size()) - 1);
+            if (nt != tab_idx) {
+                rt.set_focus(page, data.tabs[static_cast<std::size_t>(nt)]);
+                rt.navigate_sound(page);
+            }
+        } else if (dv > 0 && !vis.empty()) {
+            rt.set_focus(page, data.makers[static_cast<std::size_t>(vis[0])].widget);
+            rt.navigate_sound(page);
+        }
+        if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) {
+            rt.key(menu::Key::Accept);
+        } else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) {
+            begin_fade_nav(rt, int(menu::Key::Cancel));
+        }
+        return Action::None;
+    }
+
+    if (cur_vis < 0 && !vis.empty()) {
+        // Auto-focus first maker on entry if MakerRoot starts on tab/none and user moves or presses
+        if (dh != 0 || dv != 0) {
+            rt.set_focus(page, data.makers[static_cast<std::size_t>(vis[0])].widget);
+            rt.navigate_sound(page);
+            return Action::None;
+        }
+    } else if (cur_vis >= 0 && !vis.empty()) {
+        int next = cur_vis;
+        if (dh != 0) next = std::clamp(cur_vis + dh, 0, int(vis.size()) - 1);
+        if (dv < 0) {
+            if (cur_vis < kCols && !data.tabs.empty()) {
+                rt.set_focus(page, data.tabs[0]);
+                rt.navigate_sound(page);
+                return Action::None;
+            }
+            next = std::max(0, cur_vis - kCols);
+        } else if (dv > 0) {
+            next = std::min(int(vis.size()) - 1, cur_vis + kCols);
+        }
+        if (next != cur_vis) {
+            rt.set_focus(page, data.makers[static_cast<std::size_t>(vis[static_cast<std::size_t>(next)])].widget);
+            rt.navigate_sound(page);
+        }
+    }
+
+    if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) {
+        begin_fade_nav(rt, int(menu::Key::Accept));
+    } else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square) || m.pressed(PadButton::Circle)) {
+        begin_fade_nav(rt, int(menu::Key::Cancel));
+    }
+    return Action::None;
+}
+
+void DspecMenuUi::render_maker(App& app, Runtime& rt, LiveWidget& page, Ui& ui) {
+    maker_hits_.clear();
+    maker_tab_hits_.clear();
+    maker_country_hits_.clear();
+    maker_back_btn_ = {};
+    SDL_Renderer* r = ui.renderer();
+    const float W = ui.width(), H = ui.height();
+    const UiRect& S = ui.safe();
+    const bool touch = app.touch_ui();
+
+    // 1. Deep charcoal carbon studio backdrop + subtle world-grid atmospheric wash
+    const Tex& bg = load_tex(arcade_bg_, dspec_art::kArcadeBgPng, dspec_art::kArcadeBgPng_size);
+    ui.fill(0, 0, W, H, Color{9, 12, 18, 255});
+    draw_cover(r, bg, 0, 0, W, H, 52);
+    dspec::draw_grad_v(r, 0, 0, W, H, Color{8, 11, 17, 215}, Color{6, 8, 13, 240});
+    // Subtle dark studio grid lines (GT7 Brand Central ambience)
+    for (float gx = 40.0f; gx < W; gx += 48.0f) ui.fill(gx, 0, 0.5f, H, Color{255, 255, 255, 8});
+    for (float gy = 36.0f; gy < H; gy += 48.0f) ui.fill(0, gy, W, 0.5f, Color{255, 255, 255, 8});
+
+    const MakerPageData data = collect_maker_data(page);
+    const LiveWidget* foc = rt.focused();
+
+    // 2. Frosted Top Header Bar: PILIH PABRIKAN | Pill Tabs (By Make / By Era / Favorites) | Info Chip
+    constexpr float kTopH = 28.0f;
+    ui.fill(0, 0, W, kTopH, Color{10, 13, 19, 224});
+    ui.fill(0, kTopH, W, 0.8f, Color{255, 255, 255, 36});
+    const float edge_pad = touch ? 64.0f : 16.0f;
+
+    maker_back_btn_ = {S.x + edge_pad, 5.0f, 54.0f, 18.0f};
+    draw_aa_fill(r, maker_back_btn_.x, maker_back_btn_.y, maker_back_btn_.w, maker_back_btn_.h, 9.0f, Color{255, 255, 255, 18});
+    draw_aa_frame(r, maker_back_btn_.x, maker_back_btn_.y, maker_back_btn_.w, maker_back_btn_.h, 9.0f, false, Color{255, 255, 255, 58});
+    ui.text_center_in(maker_back_btn_.x, maker_back_btn_.w, 9.5f, dspec::tr("< BACK", "< KEMBALI"), Color{226, 232, 244, 240});
+    ui.touch_first(maker_back_btn_);
+
+    ui.text(maker_back_btn_.right() + 10.0f, 9.5f, dspec::tr("BRAND CENTRAL  |  MANUFACTURERS", "PILIH PABRIKAN"), Color{248, 250, 255, 250});
+
+    // Center-right pill tabs (By Make / By Era / Favorites)
+    if (!data.tabs.empty()) {
+        const float tw = 74.0f, tgap = 6.0f;
+        const float total_tw = float(data.tabs.size()) * tw + float(data.tabs.size() - 1) * tgap;
+        float tx = (W - total_tw) * 0.5f + 22.0f;
+        for (size_t i = 0; i < data.tabs.size(); ++i) {
+            const bool active_tab = (foc == data.tabs[i].get()) || (i == 0 && foc && foc->parent_widget() && foc->parent_widget()->name == "space");
+            const UiRect tb{tx, 5.0f, tw, 18.0f};
+            if (active_tab) {
+                draw_aa_fill(r, tb.x, tb.y, tb.w, tb.h, 9.0f, Color{244, 247, 252, 252});
+            } else {
+                draw_aa_fill(r, tb.x, tb.y, tb.w, tb.h, 9.0f, Color{20, 24, 34, 200});
+                draw_aa_frame(r, tb.x, tb.y, tb.w, tb.h, 9.0f, false, Color{255, 255, 255, 50});
+            }
+            std::string tlbl = trim_v5(widget_text_v5(rt, &page, data.tabs[i].get()));
+            if (tlbl.empty()) tlbl = (i == 0) ? "BY MAKE" : (i == 1 ? "BY ERA" : "FAVORITES");
+            ui.text_center_in(tb.x, tb.w, 9.5f, Ui::clip(to_upper_v5(tlbl), tb.w - 8.0f),
+                              active_tab ? Color{12, 16, 24, 255} : Color{206, 214, 228, 228});
+            maker_tab_hits_.add(tb, int(i));
+            ui.touch_first(tb);
+            tx += tw + tgap;
+        }
+    }
+
+    // Active manufacturer info chip top-right (e.g. "TOYOTA  •  68 CARS")
+    std::string tip_info = tooltip_of(rt, page);
+    if (!tip_info.empty()) {
+        const float cw = std::min(168.0f, Ui::text_width(to_upper_v5(tip_info)) + 20.0f);
+        const UiRect chip{S.right() - edge_pad - cw, 5.0f, cw, 18.0f};
+        draw_aa_fill(r, chip.x, chip.y, chip.w, chip.h, 9.0f, Color{18, 22, 32, 216});
+        draw_aa_frame(r, chip.x, chip.y, chip.w, chip.h, 9.0f, false, Color{255, 255, 255, 52});
+        ui.text_center_in(chip.x, chip.w, 9.5f, Ui::clip(to_upper_v5(tip_info), chip.w - 12.0f), Color{240, 245, 255, 245});
+    }
+
+    // 3. Safe layout region clear of bottom-left D-Pad & bottom-right face buttons
+    const float left_safe = S.x + (touch ? (S.w > 700.0f ? 114.0f : 86.0f) : 22.0f);
+    const float right_safe = S.right() - (touch ? (S.w > 700.0f ? 114.0f : 86.0f) : 22.0f);
+    const float body_y = kTopH + 10.0f;
+    const float body_h = H - 20.0f - body_y - 8.0f;
+
+    // 4. Left Vertical Country Flag Rail (GT7 Brand Central signature)
+    const float rail_w = 42.0f;
+    const UiRect rail{left_safe, body_y, rail_w, body_h};
+    draw_aa_fill(r, rail.x, rail.y, rail.w, rail.h, 6.0f, Color{12, 16, 23, 210});
+    draw_aa_frame(r, rail.x, rail.y, rail.w, rail.h, 6.0f, false, Color{255, 255, 255, 44});
+
+    const int max_rail_items = 7;
+    const float item_h = std::min(30.0f, (rail.h - 10.0f) / float(max_rail_items));
+    float ry = rail.y + 5.0f;
+
+    // "ALL" button at top of country rail
+    {
+        const UiRect all_r{rail.x + 4.0f, ry, rail.w - 8.0f, item_h - 3.0f};
+        const bool is_all = (maker_country_filter_ < 0);
+        if (is_all) draw_aa_fill(r, all_r.x, all_r.y, all_r.w, all_r.h, 4.0f, Color{244, 247, 252, 248});
+        else draw_aa_fill(r, all_r.x, all_r.y, all_r.w, all_r.h, 4.0f, Color{22, 27, 38, 175});
+        ui.text_center_in(all_r.x, all_r.w, all_r.y + (all_r.h - 8.0f) * 0.5f, "ALL",
+                          is_all ? Color{12, 16, 24, 255} : Color{210, 218, 232, 228});
+        maker_country_hits_.add(all_r, -1);
+        ui.touch_first(all_r);
+        ry += item_h;
+    }
+
+    const int show_countries = std::min<int>(int(data.countries.size()), max_rail_items - 1);
+    for (int ci = 0; ci < show_countries; ++ci) {
+        const auto& mc = data.countries[static_cast<std::size_t>(ci)];
+        const UiRect cr{rail.x + 4.0f, ry, rail.w - 8.0f, item_h - 3.0f};
+        const bool act = (maker_country_filter_ == ci);
+        if (act) draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.0f, Color{244, 247, 252, 248});
+        else draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.0f, Color{20, 25, 34, 155});
+        bool drew_flag = false;
+        if (!mc.flag_path.empty()) {
+            drew_flag = draw_widget_image(app, rt, page, mc.flag_path, mc.flag_disk,
+                                          SDL_FRect{cr.x + 6.0f, cr.y + 2.0f, cr.w - 12.0f, 12.0f}, false, 255);
+        }
+        ui.text_center_in(cr.x, cr.w, drew_flag ? (cr.bottom() - 9.5f) : (cr.y + (cr.h - 8.0f) * 0.5f), mc.code,
+                          act ? Color{12, 16, 24, 255} : Color{192, 202, 218, 225});
+        maker_country_hits_.add(cr, ci);
+        ui.touch_first(cr);
+        ry += item_h;
+    }
+
+    // 5. Center-Right 5x4 Dark Smoked-Glass Manufacturer Logo Grid
+    std::vector<int> vis;
+    int sel_vis = -1;
+    for (size_t i = 0; i < data.makers.size(); ++i) {
+        if (maker_country_filter_ >= 0 && data.makers[i].country_idx != maker_country_filter_) continue;
+        if (foc == data.makers[i].widget.get()) sel_vis = int(vis.size());
+        vis.push_back(int(i));
+    }
+
+    const float grid_x = rail.right() + 10.0f;
+    const float grid_w = std::max(220.0f, right_safe - grid_x);
+    constexpr int kCols = 5;
+    constexpr int kVisRows = 4;
+    const int total_rows = (int(vis.size()) + kCols - 1) / kCols;
+    if (sel_vis >= 0) {
+        const int sel_row = sel_vis / kCols;
+        if (sel_row < maker_scroll_row_) maker_scroll_row_ = sel_row;
+        if (sel_row >= maker_scroll_row_ + kVisRows) maker_scroll_row_ = sel_row - kVisRows + 1;
+    }
+    maker_scroll_row_ = std::clamp(maker_scroll_row_, 0, std::max(0, total_rows - kVisRows));
+
+    const float gap_x = 7.0f, gap_y = 7.0f;
+    const float cell_w = (grid_w - gap_x * float(kCols - 1)) / float(kCols);
+    const float cell_h = (body_h - gap_y * float(kVisRows - 1)) / float(kVisRows);
+
+    for (int r_idx = 0; r_idx < kVisRows; ++r_idx) {
+        const int row = maker_scroll_row_ + r_idx;
+        for (int c_idx = 0; c_idx < kCols; ++c_idx) {
+            const int vi = row * kCols + c_idx;
+            if (vi >= int(vis.size())) break;
+            const int midx = vis[static_cast<std::size_t>(vi)];
+            const auto& mi = data.makers[static_cast<std::size_t>(midx)];
+            const bool is_sel = (vi == sel_vis);
+            const UiRect cell{grid_x + float(c_idx) * (cell_w + gap_x), body_y + float(r_idx) * (cell_h + gap_y), cell_w, cell_h};
+
+            draw_aa_fill(r, cell.x, cell.y, cell.w, cell.h, 5.0f,
+                         is_sel ? Color{36, 44, 58, 240} : Color{14, 18, 26, 206});
+            if (is_sel) {
+                draw_aa_frame(r, cell.x - 1.0f, cell.y - 1.0f, cell.w + 2.0f, cell.h + 2.0f, 5.5f, true, Color{248, 250, 255, 252});
+                // Subtle top specular glow inside active tile
+                dspec::draw_grad_v(r, cell.x + 2.0f, cell.y + 2.0f, cell.w - 4.0f, cell.h * 0.45f,
+                                   Color{255, 255, 255, 42}, Color{255, 255, 255, 0});
+            } else {
+                draw_aa_frame(r, cell.x, cell.y, cell.w, cell.h, 5.0f, false, Color{255, 255, 255, 38});
+            }
+
+            // Draw real official manufacturer emblem fitted cleanly
+            const SDL_FRect logo_box{cell.x + 8.0f, cell.y + 5.0f, cell.w - 16.0f, cell.h - 19.0f};
+            const bool drew_logo = draw_widget_image(app, rt, page, mi.image_path, mi.from_disk, logo_box, false, is_sel ? 255 : 230);
+            const std::string lbl = maker_display_name(mi.key);
+            ui.text_center_in(cell.x + 3.0f, cell.w - 6.0f, drew_logo ? (cell.bottom() - 11.5f) : (cell.y + (cell.h - 8.0f) * 0.5f),
+                              Ui::clip(lbl, cell.w - 10.0f),
+                              is_sel ? Color{252, 254, 255, 255} : Color{186, 196, 214, 218});
+
+            maker_hits_.add(cell, midx);
+            ui.touch_first(cell);
+        }
+    }
+
+    // Scroll indicator bar on right edge of grid when > 4 rows
+    if (total_rows > kVisRows) {
+        const float sb_x = grid_x + grid_w + 4.0f;
+        ui.fill(sb_x, body_y, 2.0f, body_h, Color{255, 255, 255, 28});
+        const float thumb_h = std::max(18.0f, body_h * (float(kVisRows) / float(total_rows)));
+        const float frac = float(maker_scroll_row_) / float(std::max(1, total_rows - kVisRows));
+        ui.fill(sb_x, body_y + frac * (body_h - thumb_h), 2.0f, thumb_h, Color{240, 245, 255, 220});
+    }
+
+    // 6. Bottom Frosted Footer Bar
+    constexpr float kFootH = 18.0f;
+    ui.fill(0, H - kFootH, W, kFootH, Color{10, 12, 16, 224});
+    ui.fill(0, H - kFootH, W, 0.8f, Color{255, 255, 255, 32});
+    const std::string foot = dspec::tr("{Cross} SELECT     {Triangle} BACK     {L1}/{R1} FILTER COUNTRY",
+                                       "{Cross} PILIH     {Triangle} KEMBALI     {L1}/{R1} FILTER NEGARA");
+    ui.text_center(H - kFootH + 5.0f, foot, Color{234, 238, 248, 240});
+}
+
+// ============================================================================
+// 2. CarRoot — Opsi 3: Assetto Corsa EVO / ACC Paddock Telemetry
+// ============================================================================
+DspecMenuUi::Action DspecMenuUi::update_car(App& app, Runtime& rt, LiveWidget& page, const MenuInput& m, bool keys_on) {
+    const bool ready = keys_on && scripts_ready_v5(rt);
+    const CarPageData data = collect_car_data(rt, page);
+
+    for (const PointerInput::Action& a : app.pointer()) {
+        if (!ready) continue;
+        if (a.kind == PointerInput::Action::Kind::Click) {
+            if (car_back_btn_.w > 0 && car_back_btn_.contains(a.x, a.y)) {
+                if (data.in_color_mode) rt.key(menu::Key::Cancel);
+                else begin_fade_nav(rt, int(menu::Key::Cancel));
+                return Action::None;
+            }
+        }
+        if (data.in_color_mode) {
+            if (a.kind == PointerInput::Action::Kind::Hover || a.kind == PointerInput::Action::Kind::Click) {
+                if (const gt3r::HitArea* ch = color_hits_.at(a.x, a.y)) {
+                    const int idx = ch->id;
+                    if (idx >= 0 && idx < int(data.colors.size())) {
+                        const bool was = (idx == data.col_sel);
+                        if (!was) {
+                            const int diff = idx - data.col_sel;
+                            const menu::Key step = diff > 0 ? menu::Key::Right : menu::Key::Left;
+                            for (int k = 0; k < std::abs(diff); ++k) rt.key(step);
+                        }
+                        if (a.kind == PointerInput::Action::Kind::Click && (!a.finger || was)) {
+                            rt.key(menu::Key::Accept);
+                            return Action::None;
+                        }
+                    }
+                }
+            } else if (a.kind == PointerInput::Action::Kind::Back) {
+                rt.key(menu::Key::Cancel);
+                return Action::None;
+            }
+        } else {
+            if (a.kind == PointerInput::Action::Kind::Hover || a.kind == PointerInput::Action::Kind::Click) {
+                if (const gt3r::HitArea* h = car_hits_.at(a.x, a.y)) {
+                    const int idx = h->id;
+                    if (idx >= 0 && idx < int(data.cars.size())) {
+                        const bool was = (idx == data.car_sel);
+                        if (!was) {
+                            const int diff = idx - data.car_sel;
+                            const menu::Key step = diff > 0 ? menu::Key::Right : menu::Key::Left;
+                            for (int k = 0; k < std::abs(diff); ++k) rt.key(step);
+                        }
+                        if (a.kind == PointerInput::Action::Kind::Click && (!a.finger || was)) {
+                            rt.key(menu::Key::Accept);
+                            return Action::None;
+                        }
+                    }
+                }
+            } else if (a.kind == PointerInput::Action::Kind::Back) {
+                begin_fade_nav(rt, int(menu::Key::Cancel));
+                return Action::None;
+            }
+        }
+    }
+
+    if (!ready) return Action::None;
+    const int dh = m.horizontal();
+    const int dv = m.vertical();
+    if (dh < 0) rt.key(menu::Key::Left);
+    else if (dh > 0) rt.key(menu::Key::Right);
+    else if (dv < 0) rt.key(menu::Key::Left);
+    else if (dv > 0) rt.key(menu::Key::Right);
+
+    if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) {
+        rt.key(menu::Key::Accept);
+    } else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square) || m.pressed(PadButton::Circle)) {
+        if (data.in_color_mode) rt.key(menu::Key::Cancel);
+        else begin_fade_nav(rt, int(menu::Key::Cancel));
+    }
+    return Action::None;
+}
+
+void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, MenuCars* cars, bool dimmed_for_popup) {
+    car_hits_.clear();
+    color_hits_.clear();
+    car_back_btn_ = {};
+    SDL_Renderer* r = ui.renderer();
+    const float W = ui.width(), H = ui.height();
+    const UiRect& S = ui.safe();
+    const bool touch = app.touch_ui();
+
+    const CarPageData data = collect_car_data(rt, page);
+
+    // 1. AC EVO Dark Technical Paddock Stage + subtle floor grid & overhead studio softbox glow
+    ui.fill(0, 0, W, H, Color{10, 12, 16, 255});
+    dspec::draw_grad_v(r, 0, 0, W, H * 0.58f, Color{18, 22, 30, 255}, Color{10, 12, 16, 255});
+    dspec::draw_grad_v(r, 0, H * 0.58f, W, H * 0.42f, Color{18, 21, 27, 255}, Color{7, 9, 13, 255});
+    // Overhead softbox light strip + subtle floor horizon line
+    ui.fill(W * 0.25f, 34.0f, W * 0.50f, 1.5f, Color{255, 255, 255, 28});
+    ui.fill(0, H * 0.60f, W, 0.8f, Color{255, 255, 255, 24});
+    // Perspective paddock floor grid lines
+    const float hor_y = H * 0.60f;
+    for (int i = -6; i <= 6; ++i) {
+        const float x_top = W * 0.5f + float(i) * 44.0f;
+        const float x_bot = W * 0.5f + float(i) * 104.0f;
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, 255, 255, 255, 16);
+        SDL_RenderLine(r, x_top, hor_y, x_bot, H);
+    }
+
+    // 2. Render REAL LIVE 3D ROTATING SHOWROOM CAR via MenuCars!
+    if (cars && data.car_face) {
+        const float scale = float(Ui::kHeight) / 480.0f;
+        const float x0 = (W - 640.0f * scale) * 0.5f;
+        const float side = std::max(x0 / scale, 0.0f);
+        cars->set_still(false);
+        cars->set_page_scale(1.0f);
+        cars->set_beside(side);
+        const menu::Rect at = data.car_face->data.rect("geometry").value_or(menu::Rect{0, 0, 640, 480});
+        const SDL_FRect dst{x0 + at.x * scale, at.y * scale, at.w * scale, at.h * scale};
+        cars->draw(*data.car_face, rt.project(), page.name, at, dst, 1.0f);
+    }
+
+    // Subtle dark gradient framing at top & bottom for razor text legibility
+    dspec::draw_grad_v(r, 0, 0, W, 44.0f, Color{7, 9, 13, 215}, Color{7, 9, 13, 0});
+    dspec::draw_grad_v(r, 0, H - 108.0f, W, 108.0f, Color{7, 9, 13, 0}, Color{7, 9, 13, 232});
+
+    // 3. AC EVO Top Technical Header with thin crimson motorsport accent line
+    constexpr float kTopH = 30.0f;
+    ui.fill(0, 0, W, kTopH, Color{10, 12, 17, 224});
+    ui.fill(0, kTopH, W, 1.3f, Color{220, 38, 48, 225}); // Signature AC EVO crimson motorsport accent line!
+    const float edge_pad = touch ? 64.0f : 16.0f;
+
+    car_back_btn_ = {S.x + edge_pad, 6.0f, 52.0f, 18.0f};
+    draw_aa_fill(r, car_back_btn_.x, car_back_btn_.y, car_back_btn_.w, car_back_btn_.h, 3.5f, Color{255, 255, 255, 16});
+    draw_aa_frame(r, car_back_btn_.x, car_back_btn_.y, car_back_btn_.w, car_back_btn_.h, 3.5f, false, Color{255, 255, 255, 52});
+    ui.text_center_in(car_back_btn_.x, car_back_btn_.w, 10.5f, dspec::tr("< BACK", "< KEMBALI"), Color{228, 234, 245, 240});
+    ui.touch_first(car_back_btn_);
+
+    float title_x = car_back_btn_.right() + 10.0f;
+    if (!data.maker_logo_path.empty()) {
+        if (draw_widget_image(app, rt, page, data.maker_logo_path, data.maker_logo_disk, SDL_FRect{title_x, 5.0f, 28.0f, 20.0f}, false, 255)) {
+            title_x += 34.0f;
+        }
+    }
+    const std::string car_title = !data.current_car_name.empty() ? data.current_car_name : maker_display_name(data.current_car_code);
+    const bool is_racing = (data.category_label.find("RAC") != std::string::npos);
+    const Color cat_bg = is_racing ? Color{216, 36, 46, 242} : Color{42, 134, 214, 235};
+
+    ui.text(title_x, 5.5f, dspec::tr("PADDOCK // CAR SELECT", "PADDOCK // PILIH MOBIL"), Color{154, 166, 184, 220});
+    ui.text(title_x, 16.5f, Ui::clip(to_upper_v5(car_title), std::max(140.0f, W - title_x - 165.0f)), Color{252, 254, 255, 255});
+
+    // Right class badge + counter
+    const float badge_w = 54.0f;
+    const UiRect cat_pill{S.right() - edge_pad - badge_w - 48.0f, 7.0f, badge_w, 16.0f};
+    draw_aa_fill(r, cat_pill.x, cat_pill.y, cat_pill.w, cat_pill.h, 3.0f, cat_bg);
+    ui.text_center_in(cat_pill.x, cat_pill.w, 11.0f, data.category_label.empty() ? "NORMAL" : data.category_label, Color{255, 255, 255, 255});
+
+    if (!data.cars.empty()) {
+        char cbuf[24];
+        std::snprintf(cbuf, sizeof(cbuf), "%02d / %02d", data.car_sel + 1, int(data.cars.size()));
+        ui.text_right(S.right() - edge_pad, 11.0f, cbuf, Color{214, 222, 236, 235});
+    }
+
+    // Optional official model emblem top-left under header
+    if (!data.car_logo_path.empty()) {
+        draw_widget_image(app, rt, page, data.car_logo_path, data.car_logo_disk, SDL_FRect{S.x + edge_pad, 38.0f, 110.0f, 28.0f}, false, 235);
+    }
+
+    // 4. Right Floating AC EVO Telemetry Sheet Card (HP / TORQUE / WEIGHT / DRIVETRAIN + Livery Bar)
+    const ParsedCarStats st = parse_car_stats(tooltip_of(rt, page), app.db(), data.current_car_code);
+    const float tel_w = touch ? 136.0f : 148.0f;
+    const float tel_h = 148.0f;
+    const float tel_x = S.right() - (touch ? (S.w > 700.0f ? 116.0f : 86.0f) : 22.0f) - tel_w;
+    const float tel_y = 42.0f;
+
+    draw_aa_fill(r, tel_x, tel_y, tel_w, tel_h, 4.5f, Color{11, 14, 20, 214});
+    draw_aa_frame(r, tel_x, tel_y, tel_w, tel_h, 4.5f, false, Color{255, 255, 255, 48});
+    // Tiny top-right red telemetry tick
+    ui.fill(tel_x + tel_w - 22.0f, tel_y, 22.0f, 2.0f, Color{226, 44, 54, 240});
+
+    struct TelRow {
+        const char* label;
+        std::string val;
+        float ratio;
+    };
+    const std::array<TelRow, 4> trows = {{
+        {dspec::tr("POWER", "TENAGA"), st.power, std::clamp(st.power_num / 950.0f, 0.08f, 1.0f)},
+        {dspec::tr("TORQUE", "TORSI"), st.torque, std::clamp(st.torque_num / 850.0f, 0.08f, 1.0f)},
+        {dspec::tr("WEIGHT", "BERAT"), st.weight, st.weight_num > 0.0f ? std::clamp(1.0f - (st.weight_num - 500.0f) / 1800.0f, 0.12f, 1.0f) : 0.45f},
+        {dspec::tr("DRIVETRAIN", "PENGGERAK"), st.drivetrain, 1.0f},
+    }};
+    float ty = tel_y + 9.0f;
+    for (int i = 0; i < 4; ++i) {
+        ui.text(tel_x + 9.0f, ty, trows[static_cast<std::size_t>(i)].label, Color{148, 160, 178, 220});
+        ui.text_right(tel_x + tel_w - 9.0f, ty, Ui::clip(trows[static_cast<std::size_t>(i)].val, tel_w - 58.0f), Color{250, 252, 255, 255});
+        if (i < 3) {
+            const float bar_y = ty + 12.0f;
+            const float bar_w = tel_w - 18.0f;
+            ui.fill(tel_x + 9.0f, bar_y, bar_w, 2.5f, Color{255, 255, 255, 28});
+            ui.fill(tel_x + 9.0f, bar_y, bar_w * trows[static_cast<std::size_t>(i)].ratio, 2.5f,
+                    i == 0 ? Color{234, 52, 62, 240} : Color{226, 232, 244, 220});
+            ty += 24.0f;
+        } else {
+            ty += 20.0f;
+        }
+    }
+
+    // Paint livery strip inside bottom of telemetry sheet
+    ui.fill(tel_x + 9.0f, ty + 2.0f, tel_w - 18.0f, 0.7f, Color{255, 255, 255, 28});
+    ui.text(tel_x + 9.0f, ty + 7.0f, dspec::tr("PAINT / LIVERY", "WARNA / LIVERY"), Color{148, 160, 178, 215});
+    if (!data.colors.empty() && data.col_sel >= 0 && data.col_sel < int(data.colors.size())) {
+        const auto& active_col = data.colors[static_cast<std::size_t>(data.col_sel)];
+        if (const LiveWidget* chip = find_first_type(*active_col, "ColorChipFace")) {
+            draw_gt_color_chip(ui, *chip, UiRect{tel_x + 9.0f, ty + 18.0f, tel_w - 18.0f, 8.0f});
+        }
+        ui.text(tel_x + 9.0f, ty + 29.0f, Ui::clip(data.current_col_name, tel_w - 18.0f), Color{224, 232, 244, 232});
+    } else {
+        ui.text(tel_x + 9.0f, ty + 20.0f, dspec::tr("Press X to pick color", "Tekan X pilih warna"), Color{186, 196, 212, 200});
+    }
+
+    // 5. Bottom Strip: either Car Thumbnail Filmstrip OR Paint Swatch Picker (safe between D-Pad & face buttons)
+    const float safe_strip_w = touch ? (S.w > 700.0f ? (S.w - 252.0f) : (S.w - 186.0f)) : (S.w - 56.0f);
+    constexpr float kFootH = 18.0f;
+
+    if (data.in_color_mode && !data.colors.empty()) {
+        // Modern Paint Swatch Picker Bar
+        const float bar_h = 54.0f;
+        const float bar_w = std::min(safe_strip_w, 420.0f);
+        const float bx = (W - bar_w) * 0.5f;
+        const float by = H - kFootH - bar_h - 10.0f;
+        draw_aa_fill(r, bx, by, bar_w, bar_h, 5.0f, Color{12, 15, 22, 226});
+        draw_aa_frame(r, bx, by, bar_w, bar_h, 5.0f, false, Color{255, 255, 255, 58});
+
+        ui.text(bx + 12.0f, by + 7.0f, dspec::tr("SELECT PAINT COLOR", "PILIH WARNA CAT"), Color{234, 52, 62, 245});
+        ui.text_right(bx + bar_w - 12.0f, by + 7.0f, Ui::clip(data.current_col_name, bar_w * 0.58f), Color{248, 250, 255, 255});
+
+        const int nc = int(data.colors.size());
+        const int vis_c = std::min(nc, 12);
+        const int first_c = (nc > vis_c) ? std::clamp(data.col_sel - vis_c / 2, 0, nc - vis_c) : 0;
+        const float sw = 24.0f, sh = 20.0f, sg = 6.0f;
+        const float tot_sw = float(vis_c) * sw + float(std::max(0, vis_c - 1)) * sg;
+        float sx = bx + (bar_w - tot_sw) * 0.5f;
+        const float sy = by + 24.0f;
+        for (int k = 0; k < vis_c; ++k) {
+            const int idx = first_c + k;
+            const bool is_sel = (idx == data.col_sel);
+            const UiRect sw_r{sx, sy - (is_sel ? 2.0f : 0.0f), sw, sh + (is_sel ? 4.0f : 0.0f)};
+            if (const LiveWidget* chip = find_first_type(*data.colors[static_cast<std::size_t>(idx)], "ColorChipFace")) {
+                draw_gt_color_chip(ui, *chip, sw_r);
+            } else {
+                ui.fill(sw_r.x, sw_r.y, sw_r.w, sw_r.h, Color{160, 168, 180, 255});
+            }
+            if (is_sel) {
+                ui.frame(sw_r.x - 1.5f, sw_r.y - 1.5f, sw_r.w + 3.0f, sw_r.h + 3.0f, Color{255, 255, 255, 255});
+            } else {
+                ui.frame(sw_r.x, sw_r.y, sw_r.w, sw_r.h, Color{255, 255, 255, 70});
+            }
+            color_hits_.add(sw_r, idx);
+            ui.touch_first(sw_r);
+            sx += sw + sg;
+        }
+    } else if (!data.cars.empty()) {
+        // AC EVO Bottom Car Thumbnail Filmstrip (up to 7 cards)
+        const int nc = int(data.cars.size());
+        const int vis_n = std::min(touch ? 5 : 7, nc);
+        const float cgap = 6.5f;
+        const float cw = std::min(92.0f, (safe_strip_w - cgap * float(std::max(0, vis_n - 1))) / float(std::max(1, vis_n)));
+        const float ch = 54.0f;
+        const float tot_w = float(vis_n) * cw + float(std::max(0, vis_n - 1)) * cgap;
+        const float cx0 = (W - tot_w) * 0.5f;
+        const float cy0 = H - kFootH - ch - 10.0f;
+        const int first_i = (nc > vis_n) ? std::clamp(data.car_sel - vis_n / 2, 0, nc - vis_n) : 0;
+
+        draw_chevron_l(r, cx0 - 10.0f, cy0 + ch * 0.5f, 4.5f, Color{200, 210, 224, 180});
+        draw_chevron_r(r, cx0 + tot_w + 10.0f, cy0 + ch * 0.5f, 4.5f, Color{200, 210, 224, 180});
+
+        for (int k = 0; k < vis_n && first_i + k < nc; ++k) {
+            const int idx = first_i + k;
+            const bool is_sel = (idx == data.car_sel);
+            const auto& ci = data.cars[static_cast<std::size_t>(idx)];
+            const float lift = is_sel ? 3.5f : 0.0f;
+            const UiRect card{cx0 + float(k) * (cw + cgap), cy0 - lift, cw, ch + lift};
+
+            draw_aa_fill(r, card.x, card.y, card.w, card.h, 3.5f,
+                         is_sel ? Color{30, 36, 48, 240} : Color{14, 18, 26, 212});
+            const SDL_FRect img_r{card.x + 4.0f, card.y + 4.0f, card.w - 8.0f, card.h - 16.0f};
+            draw_car_thumb(app, rt, page, ci.car_code, ci.image_path, ci.from_disk, img_r);
+
+            if (is_sel) {
+                draw_aa_frame(r, card.x - 1.0f, card.y - 1.0f, card.w + 2.0f, card.h + 2.0f, 3.5f, true, Color{250, 252, 255, 252});
+                // AC EVO crimson corner accent + SELECTED pill
+                ui.fill(card.x + 1.0f, card.y + 1.0f, 14.0f, 2.2f, Color{230, 44, 54, 250});
+                const UiRect tag{card.right() - 40.0f, card.bottom() - 10.5f, 37.0f, 9.0f};
+                draw_aa_fill(r, tag.x, tag.y, tag.w, tag.h, 2.0f, Color{246, 248, 252, 245});
+                ui.text_center_in(tag.x, tag.w, tag.y + 1.2f, dspec::tr("ACTIVE", "AKTIF"), Color{12, 16, 24, 255});
+            } else {
+                draw_aa_frame(r, card.x, card.y, card.w, card.h, 3.5f, false, Color{255, 255, 255, 42});
+            }
+            car_hits_.add(card, idx);
+            ui.touch_first(card);
+        }
+    }
+
+    // 6. Footer Bar
+    if (!dimmed_for_popup) {
+        ui.fill(0, H - kFootH, W, kFootH, Color{9, 11, 16, 228});
+        ui.fill(0, H - kFootH, W, 0.8f, Color{255, 255, 255, 32});
+        const std::string foot = data.in_color_mode
+            ? dspec::tr("{Cross} CONFIRM PAINT     {Triangle} BACK TO CARS     {Left/Right} CHANGE COLOR",
+                        "{Cross} PILIH WARNA     {Triangle} KEMBALI KE MOBIL     {Left/Right} GANTI WARNA")
+            : dspec::tr("{Cross} SELECT CAR     {Triangle} BACK TO DEALERS     {Left/Right} BROWSE CARS",
+                        "{Cross} PILIH MOBIL     {Triangle} KEMBALI KE PABRIKAN     {Left/Right} GESER MOBIL");
+        ui.text_center(H - kFootH + 5.0f, foot, Color{234, 238, 248, 240});
+    } else {
+        // Dim showroom softly behind centered Driving Options modal
+        ui.fill(0, 0, W, H, Color{4, 6, 10, 156});
+    }
+}
+
+// ============================================================================
+// 3. SettingPopup (Driving Options) — Opsi A: Centered GT7 Dark Glass Modal
+// ============================================================================
+DspecMenuUi::Action DspecMenuUi::update_setting_popup(App& app, Runtime& rt, LiveWidget& page, const MenuInput& m, bool keys_on) {
+    const bool ready = keys_on && scripts_ready_v5(rt);
+    const auto rows = collect_popup_rows(rt, page);
+
+    for (const PointerInput::Action& a : app.pointer()) {
+        if (!ready) continue;
+        if (a.kind == PointerInput::Action::Kind::Click) {
+            if (popup_cancel_btn_.w > 0 && popup_cancel_btn_.contains(a.x, a.y)) {
+                rt.key(menu::Key::Cancel);
+                return Action::None;
+            }
+            if (popup_ok_btn_.w > 0 && popup_ok_btn_.contains(a.x, a.y)) {
+                for (const auto& row : rows) {
+                    if (row.is_ok) {
+                        rt.set_focus(page, row.widget);
+                        rt.key(menu::Key::Accept);
+                        return Action::None;
+                    }
+                }
+                rt.key(menu::Key::Accept);
+                return Action::None;
+            }
+            if (const gt3r::HitArea* lh = popup_left_hits_.at(a.x, a.y)) {
+                if (lh->id >= 0 && lh->id < int(rows.size())) {
+                    rt.set_focus(page, rows[static_cast<std::size_t>(lh->id)].widget);
+                    rt.key(menu::Key::Left);
+                    return Action::None;
+                }
+            }
+            if (const gt3r::HitArea* rh = popup_right_hits_.at(a.x, a.y)) {
+                if (rh->id >= 0 && rh->id < int(rows.size())) {
+                    rt.set_focus(page, rows[static_cast<std::size_t>(rh->id)].widget);
+                    rt.key(menu::Key::Right);
+                    return Action::None;
+                }
+            }
+            if (const gt3r::HitArea* rowh = popup_row_hits_.at(a.x, a.y)) {
+                if (rowh->id >= 0 && rowh->id < int(rows.size())) {
+                    const auto& row = rows[static_cast<std::size_t>(rowh->id)];
+                    const bool was = (rt.focused() == row.widget.get());
+                    rt.set_focus(page, row.widget);
+                    if (was || row.is_ok) rt.key(row.is_ok ? menu::Key::Accept : menu::Key::Right);
+                    else rt.navigate_sound(page);
+                    return Action::None;
+                }
+            }
+        } else if (a.kind == PointerInput::Action::Kind::Back) {
+            rt.key(menu::Key::Cancel);
+            return Action::None;
+        }
+    }
+
+    if (!ready) return Action::None;
+    const int dv = m.vertical();
+    const int dh = m.horizontal();
+
+    // Check if an OptionMenu dropdown inside SettingPopup is open; forward keys directly if so
+    const LiveWidget* foc = rt.focused();
+    const bool open_opt = foc && foc->is("OptionMenu") && foc->data.number("is_popuped") != 0;
+    if (open_opt) {
+        if (dv < 0) rt.key(menu::Key::Up);
+        else if (dv > 0) rt.key(menu::Key::Down);
+        if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) rt.key(menu::Key::Accept);
+        else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) rt.key(menu::Key::Cancel);
+        return Action::None;
+    }
+
+    if (dv != 0 && !rows.empty()) {
+        int cur = 0;
+        for (size_t i = 0; i < rows.size(); ++i)
+            if (foc == rows[i].widget.get()) cur = int(i);
+        const int next = std::clamp(cur + dv, 0, int(rows.size()) - 1);
+        if (next != cur) {
+            rt.set_focus(page, rows[static_cast<std::size_t>(next)].widget);
+            rt.navigate_sound(page);
+        }
+    }
+    if (dh < 0) rt.key(menu::Key::Left);
+    else if (dh > 0) rt.key(menu::Key::Right);
+
+    if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) {
+        // If focused on an OptionMenu row, cycle forward cleanly; if on OK, start race!
+        bool is_ok = false;
+        for (const auto& row : rows)
+            if (foc == row.widget.get() && row.is_ok) is_ok = true;
+        if (is_ok) begin_fade_nav(rt, int(menu::Key::Accept));
+        else rt.key(menu::Key::Right);
+    } else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square) || m.pressed(PadButton::Circle)) {
+        rt.key(menu::Key::Cancel);
+    }
+    return Action::None;
+}
+
+void DspecMenuUi::render_setting_popup(App& app, Runtime& rt, LiveWidget& page, Ui& ui, MenuCars* cars) {
+    popup_row_hits_.clear();
+    popup_left_hits_.clear();
+    popup_right_hits_.clear();
+    popup_ok_btn_ = {};
+    popup_cancel_btn_ = {};
+    SDL_Renderer* r = ui.renderer();
+    const float W = ui.width(), H = ui.height();
+
+    // 1. Render dimmed live CarRoot behind modal if present on page stack!
+    bool drew_bg = false;
+    for (const auto& p : rt.open_pages()) {
+        if (p && p->name == "CarRoot") {
+            render_car(app, rt, *p, ui, cars, true);
+            drew_bg = true;
+            break;
+        }
+    }
+    if (!drew_bg) {
+        ui.fill(0, 0, W, H, Color{8, 10, 15, 255});
+    }
+
+    const auto rows = collect_popup_rows(rt, page);
+    const LiveWidget* foc = rt.focused();
+
+    std::vector<int> opt_indices;
+    int ok_idx = -1;
+    for (size_t i = 0; i < rows.size(); ++i) {
+        if (rows[i].is_ok) ok_idx = int(i);
+        else opt_indices.push_back(int(i));
+    }
+
+    // 2. Centered GT7 Dark Glass Modal Card
+    const float modal_w = std::min(324.0f, W - 80.0f);
+    const float row_h = 25.0f;
+    const float row_gap = 5.5f;
+    const float modal_h = 56.0f + float(opt_indices.size()) * (row_h + row_gap) + 52.0f;
+    const float mx = (W - modal_w) * 0.5f;
+    const float my = (H - modal_h) * 0.5f;
+
+    // Soft outer drop shadow + frosted obsidian card
+    draw_aa_fill(r, mx + 3.0f, my + 6.0f, modal_w, modal_h, 8.0f, Color{0, 0, 0, 150});
+    draw_aa_fill(r, mx, my, modal_w, modal_h, 8.0f, Color{14, 18, 26, 240});
+    draw_aa_frame(r, mx, my, modal_w, modal_h, 8.0f, false, Color{255, 255, 255, 72});
+
+    // Header: OPSI MENGEMUDI + car subtitle
+    draw_shadow_big_v5(ui, mx + (modal_w - Ui::text_width(dspec::tr("DRIVING OPTIONS", "OPSI MENGEMUDI")) * 1.5f) * 0.5f,
+                       my + 13.0f, dspec::tr("DRIVING OPTIONS", "OPSI MENGEMUDI"), 1, Color{252, 254, 255, 255});
+    const std::string sub = rt.vm().lookup("ArcadeProject::CarRoot::current_car").as_string();
+    std::string car_disp = maker_display_name(sub);
+    if (db::Database* db = app.db(); db && !sub.empty()) {
+        for (const db::CarEntry& ce : db->cars()) {
+            if (ce.label == sub && !ce.name.empty()) {
+                car_disp = ce.name;
+                break;
+            }
+        }
+    }
+    if (!car_disp.empty()) {
+        ui.text_center_in(mx + 12.0f, modal_w - 24.0f, my + 27.0f, Ui::clip(car_disp, modal_w - 28.0f), Color{162, 174, 194, 224});
+    }
+    ui.fill(mx + 16.0f, my + 41.0f, modal_w - 32.0f, 0.8f, Color{255, 255, 255, 34});
+
+    // 3. Option Rows with bright white-silver active pill & < value > arrows
+    float ry = my + 48.0f;
+    for (int oi : opt_indices) {
+        const auto& row = rows[static_cast<std::size_t>(oi)];
+        const bool is_sel = (foc == row.widget.get());
+        const UiRect rr{mx + 16.0f, ry, modal_w - 32.0f, row_h};
+        if (is_sel) {
+            draw_aa_fill(r, rr.x, rr.y, rr.w, rr.h, 5.0f, Color{244, 247, 252, 252});
+        } else {
+            draw_aa_fill(r, rr.x, rr.y, rr.w, rr.h, 5.0f, Color{24, 29, 40, 196});
+            draw_aa_frame(r, rr.x, rr.y, rr.w, rr.h, 5.0f, false, Color{255, 255, 255, 34});
+        }
+
+        const Color fg = is_sel ? Color{12, 16, 24, 255} : Color{226, 232, 244, 238};
+        const Color val_fg = is_sel ? Color{12, 16, 24, 255} : Color{244, 248, 255, 250};
+        ui.text(rr.x + 11.0f, rr.y + 8.5f, Ui::clip(to_upper_v5(row.label), rr.w * 0.46f), fg);
+
+        // Right selector zone: < value >
+        const UiRect left_hit{rr.right() - 122.0f, rr.y, 24.0f, rr.h};
+        const UiRect right_hit{rr.right() - 24.0f, rr.y, 24.0f, rr.h};
+        draw_chevron_l(r, left_hit.x + 12.0f, rr.y + rr.h * 0.5f, 3.2f, fg);
+        draw_chevron_r(r, right_hit.x + 12.0f, rr.y + rr.h * 0.5f, 3.2f, fg);
+        ui.text_center_in(left_hit.right(), right_hit.x - left_hit.right(), rr.y + 8.5f,
+                          Ui::clip(to_upper_v5(row.value), right_hit.x - left_hit.right() - 4.0f), val_fg);
+
+        popup_left_hits_.add(left_hit, oi);
+        popup_right_hits_.add(right_hit, oi);
+        popup_row_hits_.add(rr, oi);
+        ui.touch_first(rr);
+        ry += row_h + row_gap;
+    }
+
+    // 4. Primary Solid White CTA Button: MULAI BALAPAN / OK
+    const bool ok_sel = (ok_idx >= 0 && foc == rows[static_cast<std::size_t>(ok_idx)].widget.get());
+    popup_ok_btn_ = {mx + 16.0f, ry + 6.0f, modal_w - 32.0f, 26.0f};
+    if (ok_sel) {
+        draw_aa_fill(r, popup_ok_btn_.x, popup_ok_btn_.y, popup_ok_btn_.w, popup_ok_btn_.h, 5.5f, Color{252, 254, 255, 255});
+        draw_aa_frame(r, popup_ok_btn_.x - 1.0f, popup_ok_btn_.y - 1.0f, popup_ok_btn_.w + 2.0f, popup_ok_btn_.h + 2.0f, 6.0f, true, Color{255, 255, 255, 255});
+    } else {
+        draw_aa_fill(r, popup_ok_btn_.x, popup_ok_btn_.y, popup_ok_btn_.w, popup_ok_btn_.h, 5.5f, Color{234, 240, 248, 224});
+    }
+    ui.text_center_in(popup_ok_btn_.x, popup_ok_btn_.w, popup_ok_btn_.y + 9.0f,
+                      dspec::tr("START RACE  /  OK", "MULAI BALAPAN  /  OK"), Color{10, 14, 22, 255});
+    ui.touch_first(popup_ok_btn_);
+
+    // Subtle Cancel hint directly beneath OK
+    popup_cancel_btn_ = {mx + modal_w * 0.25f, popup_ok_btn_.bottom() + 4.0f, modal_w * 0.5f, 14.0f};
+    ui.text_center_in(popup_cancel_btn_.x, popup_cancel_btn_.w, popup_cancel_btn_.y + 3.0f,
+                      dspec::tr("{Triangle} CANCEL / BACK", "{Triangle} BATAL / KEMBALI"), Color{162, 174, 194, 215});
+    ui.touch_first(popup_cancel_btn_);
+}
+
+// ============================================================================
+// 4. QuickGrid (Pre-Race Starting Grid) — Opsi B: F1 Broadcast Grid
+// ============================================================================
+namespace {
+
+struct QuickButton {
+    std::shared_ptr<LiveWidget> widget;
+    std::string key;
+    std::string label;
+    bool is_start = false;
+    bool is_exit = false;
+};
+
+std::vector<QuickButton> collect_quick_buttons(Runtime& rt, LiveWidget& page) {
+    std::vector<QuickButton> out;
+    const auto cands = menu::focus_candidates(page, false);
+    for (const auto& c : cands) {
+        if (!c.widget || !c.widget->visible()) continue;
+        const std::string nl = to_lower_v5(c.widget->name);
+        QuickButton qb;
+        qb.widget = c.widget;
+        qb.key = c.widget->name;
+        if (nl == "start" || nl.find("aspec") != std::string::npos || nl == "race") {
+            qb.label = dspec::tr("START RACE (A-SPEC)", "MULAI A-SPEC");
+            qb.is_start = true;
+        } else if (nl.find("bspec") != std::string::npos || nl.find("spectator") != std::string::npos) {
+            qb.label = "B-SPEC";
+        } else if (nl.find("tune") != std::string::npos || nl.find("setting") != std::string::npos) {
+            qb.label = dspec::tr("SETUP / TUNE", "QUICK TUNE");
+        } else if (nl.find("option") != std::string::npos) {
+            qb.label = dspec::tr("OPTIONS", "OPSI");
+        } else if (nl.find("replay") != std::string::npos) {
+            qb.label = "REPLAY";
+        } else if (nl.find("save") != std::string::npos) {
+            qb.label = dspec::tr("SAVE", "SIMPAN");
+        } else if (nl.find("exit") != std::string::npos || nl.find("quit") != std::string::npos) {
+            qb.label = dspec::tr("EXIT", "KELUAR");
+            qb.is_exit = true;
+        } else {
+            qb.label = to_upper_v5(trim_v5(widget_text_v5(rt, &page, c.widget.get())));
+            if (qb.label.empty()) qb.label = maker_display_name(c.widget->name);
+        }
+        out.push_back(std::move(qb));
+    }
+    return out;
+}
+
+} // namespace
+
+DspecMenuUi::Action DspecMenuUi::update_quick_grid(App& app, Runtime& rt, LiveWidget& page, const MenuInput& m, bool keys_on) {
+    const bool ready = keys_on && scripts_ready_v5(rt);
+    const auto btns = collect_quick_buttons(rt, page);
+
+    for (const PointerInput::Action& a : app.pointer()) {
+        if (!ready) continue;
+        if (a.kind == PointerInput::Action::Kind::Hover || a.kind == PointerInput::Action::Kind::Click) {
+            if (const gt3r::HitArea* h = quick_btn_hits_.at(a.x, a.y)) {
+                if (h->id >= 0 && h->id < int(btns.size())) {
+                    const auto& target = btns[static_cast<std::size_t>(h->id)].widget;
+                    const bool was = (rt.focused() == target.get());
+                    if (!was) {
+                        rt.set_focus(page, target);
+                        rt.navigate_sound(page);
+                    }
+                    if (a.kind == PointerInput::Action::Kind::Click && (!a.finger || was)) {
+                        rt.key(menu::Key::Accept);
+                        return Action::None;
+                    }
+                }
+            }
+        } else if (a.kind == PointerInput::Action::Kind::Back) {
+            rt.key(menu::Key::Cancel);
+            return Action::None;
+        }
+    }
+
+    if (!ready) return Action::None;
+    const int dh = m.horizontal();
+    const LiveWidget* foc = rt.focused();
+    if (dh != 0 && !btns.empty()) {
+        int cur = 0;
+        for (size_t i = 0; i < btns.size(); ++i)
+            if (foc == btns[i].widget.get()) cur = int(i);
+        const int next = std::clamp(cur + dh, 0, int(btns.size()) - 1);
+        if (next != cur) {
+            rt.set_focus(page, btns[static_cast<std::size_t>(next)].widget);
+            rt.navigate_sound(page);
+        }
+    }
+    if (m.pressed(PadButton::L1)) rt.key(menu::Key::L1);
+    else if (m.pressed(PadButton::R1)) rt.key(menu::Key::R1);
+    if (m.vertical() < 0) rt.key(menu::Key::Up);
+    else if (m.vertical() > 0) rt.key(menu::Key::Down);
+
+    if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) {
+        rt.key(menu::Key::Accept);
+    } else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) {
+        rt.key(menu::Key::Cancel);
+    }
+    return Action::None;
+}
+
+void DspecMenuUi::render_quick_grid(App& app, Runtime& rt, LiveWidget& page, Ui& ui) {
+    quick_btn_hits_.clear();
+    quick_prev_rows_btn_ = {};
+    quick_next_rows_btn_ = {};
+    SDL_Renderer* r = ui.renderer();
+    const float W = ui.width(), H = ui.height();
+    const UiRect& S = ui.safe();
+    const bool touch = app.touch_ui();
+
+    // Subtle atmospheric framing vignette over the live 3D Suzuka/track camera behind
+    dspec::draw_grad_v(r, 0, 0, W, 64.0f, Color{6, 8, 12, 175}, Color{6, 8, 12, 0});
+    dspec::draw_grad_v(r, 0, H - 86.0f, W, 86.0f, Color{6, 8, 12, 0}, Color{6, 8, 12, 205});
+
+    // 1. Top-Left F1 Broadcast Banner (100% clear of top-center virtual buttons!)
+    const menu::QuickWork& qw = menu::quick_work(rt.game());
+    const std::string course_label = rt.game().race.course;
+    const std::string course_name = resolve_course_name(app, rt, page, course_label, nullptr);
+    const int laps = qw.get("Laps") > 0 ? int(qw.get("Laps")) : std::max(1, rt.game().race.laps);
+
+    const float ban_x = S.x + (touch ? 12.0f : 18.0f);
+    const float ban_y = 14.0f;
+    const std::string ban_title = "STARTING GRID // " + to_upper_v5(course_name.empty() ? "CIRCUIT" : course_name);
+    const float ban_w = std::min(W * 0.56f, std::max(210.0f, Ui::text_width(ban_title) + 52.0f));
+    draw_aa_fill(r, ban_x, ban_y, ban_w, 22.0f, 3.0f, Color{12, 15, 22, 232});
+    ui.fill(ban_x, ban_y, ban_w, 2.0f, Color{226, 40, 50, 245}); // F1 Broadcast crimson top bar
+    ui.fill(ban_x + 42.0f, ban_y + 4.0f, 0.8f, 14.0f, Color{255, 255, 255, 42});
+    ui.text(ban_x + 8.0f, ban_y + 7.0f, "D-SPEC", Color{234, 52, 62, 250});
+    ui.text(ban_x + 49.0f, ban_y + 7.0f, Ui::clip(ban_title, ban_w - 58.0f), Color{252, 254, 255, 255});
+
+    // Sub-banner badge (SINGLE RACE • X LAPS)
+    const std::string sub_ban = std::string(dspec::tr("SINGLE RACE", "BALAP TUNGGAL")) + "  |  " + std::to_string(laps) + " LAP" + (laps > 1 ? "S" : "");
+    const float sub_w = Ui::text_width(sub_ban) + 18.0f;
+    draw_aa_fill(r, ban_x, ban_y + 24.0f, sub_w, 15.0f, 2.5f, Color{14, 18, 26, 212});
+    draw_aa_frame(r, ban_x, ban_y + 24.0f, sub_w, 15.0f, 2.5f, false, Color{255, 255, 255, 42});
+    ui.text(ban_x + 9.0f, ban_y + 27.5f, sub_ban, Color{216, 224, 238, 238});
+
+    // 2. Center F1 Broadcast Starting Grid Table (reads live Grid1..Grid6 widgets!)
+    const float tbl_w = std::min(W - (touch ? 186.0f : 96.0f), 490.0f);
+    const float tbl_x = (W - tbl_w) * 0.5f;
+    const float tbl_y = 66.0f;
+    const float hdr_h = 18.0f;
+    const float row_h = 22.0f;
+    const int kGridRows = 6;
+    const float tbl_h = hdr_h + float(kGridRows) * row_h + 6.0f;
+
+    draw_aa_fill(r, tbl_x, tbl_y, tbl_w, tbl_h, 5.0f, Color{10, 13, 20, 222});
+    draw_aa_frame(r, tbl_x, tbl_y, tbl_w, tbl_h, 5.0f, false, Color{255, 255, 255, 50});
+
+    // Table column headers
+    ui.fill(tbl_x + 1.0f, tbl_y + hdr_h, tbl_w - 2.0f, 0.8f, Color{255, 255, 255, 36});
+    const float c_pos = tbl_x + 10.0f;
+    const float c_car = tbl_x + 42.0f;
+    const float c_hp = tbl_x + tbl_w - 112.0f;
+    const float c_kg = tbl_x + tbl_w - 64.0f;
+    const float c_tire = tbl_x + tbl_w - 22.0f;
+    ui.text(c_pos, tbl_y + 5.5f, "POS.", Color{148, 160, 180, 225});
+    ui.text(c_car, tbl_y + 5.5f, dspec::tr("DRIVER / CAR NAME", "MOBIL / PESERTA"), Color{148, 160, 180, 225});
+    ui.text_right(c_hp, tbl_y + 5.5f, "HP", Color{148, 160, 180, 225});
+    ui.text_right(c_kg, tbl_y + 5.5f, "KG", Color{148, 160, 180, 225});
+    ui.text_center_in(c_tire - 14.0f, 28.0f, tbl_y + 5.5f, dspec::tr("TIRE", "BAN"), Color{148, 160, 180, 225});
+
+    const int player_grid = int(qw.get("playerGridNumber"));
+    const int first_row = qw.first_row();
+
+    for (int i = 0; i < kGridRows; ++i) {
+        const auto gr = page.child("Grid" + std::to_string(i + 1));
+        if (!gr || !gr->visible()) continue;
+        std::string pos_s = trim_v5(widget_text_v5(rt, &page, gr->child("GridNumber").get()));
+        std::string car_s = trim_v5(widget_text_v5(rt, &page, gr->child("CarName").get()));
+        std::string hp_s = trim_v5(widget_text_v5(rt, &page, gr->child("PS").get()));
+        std::string kg_s = trim_v5(widget_text_v5(rt, &page, gr->child("Weight").get()));
+        std::string tire_s = trim_v5(widget_text_v5(rt, &page, gr->child("Tire").get()));
+        if (car_s.empty()) continue;
+
+        const int grid_abs = first_row + i;
+        const bool is_player = (grid_abs == player_grid) || (player_grid < 0 && i == kGridRows - 1);
+        const float ry = tbl_y + hdr_h + 3.0f + float(i) * row_h;
+        const UiRect rbox{tbl_x + 4.0f, ry, tbl_w - 8.0f, row_h - 2.0f};
+
+        if (is_player) {
+            draw_aa_fill(r, rbox.x, rbox.y, rbox.w, rbox.h, 3.0f, Color{92, 74, 24, 155});
+            draw_aa_frame(r, rbox.x, rbox.y, rbox.w, rbox.h, 3.0f, false, Color{242, 198, 66, 225});
+        } else if (i % 2 == 1) {
+            ui.fill(rbox.x, rbox.y, rbox.w, rbox.h, Color{255, 255, 255, 9});
+        }
+
+        // Bold tabular position number box (01..06)
+        char pbuf[8];
+        const int pnum = !pos_s.empty() ? std::atoi(pos_s.c_str()) : (grid_abs + 1);
+        std::snprintf(pbuf, sizeof(pbuf), "%02d", std::max(1, pnum));
+        const UiRect pbox{rbox.x + 2.0f, rbox.y + 2.0f, 22.0f, rbox.h - 4.0f};
+        draw_aa_fill(r, pbox.x, pbox.y, pbox.w, pbox.h, 2.5f, is_player ? Color{242, 198, 66, 245} : Color{28, 34, 46, 220});
+        ui.text_center_in(pbox.x, pbox.w, pbox.y + 4.0f, pbuf, is_player ? Color{12, 14, 18, 255} : Color{246, 248, 255, 250});
+
+        // Vertical manufacturer color strip
+        ui.fill(c_car - 7.0f, rbox.y + 3.0f, 2.8f, rbox.h - 6.0f, is_player ? Color{246, 206, 76, 255} : car_accent_color(car_s, i));
+
+        // Car Name + PLAYER tag
+        const float max_name_w = (c_hp - c_car) - (is_player ? 82.0f : 38.0f);
+        ui.text(c_car, rbox.y + 6.0f, Ui::clip(to_upper_v5(car_s), max_name_w),
+                is_player ? Color{254, 244, 204, 255} : Color{240, 244, 252, 242});
+        if (is_player) {
+            const float tag_x = c_hp - 76.0f;
+            draw_aa_fill(r, tag_x, rbox.y + 4.0f, 38.0f, 12.0f, 2.5f, Color{242, 198, 66, 240});
+            ui.text_center_in(tag_x, 38.0f, rbox.y + 6.0f, "PLAYER", Color{12, 14, 18, 255});
+        }
+
+        // HP, KG & Circular Tire Compound Badge
+        if (!hp_s.empty()) ui.text_right(c_hp, rbox.y + 6.0f, hp_s, is_player ? Color{252, 228, 138, 255} : Color{226, 232, 244, 236});
+        if (!kg_s.empty()) ui.text_right(c_kg, rbox.y + 6.0f, kg_s, is_player ? Color{252, 228, 138, 255} : Color{198, 208, 224, 225});
+        if (!tire_s.empty()) {
+            const Color tc = tire_badge_color(tire_s);
+            ui.fill_circle(c_tire, rbox.y + rbox.h * 0.5f, 7.2f, Color{14, 18, 24, 245});
+            ui.fill_circle(c_tire, rbox.y + rbox.h * 0.5f, 6.2f, tc);
+            ui.fill_circle(c_tire, rbox.y + rbox.h * 0.5f, 4.8f, Color{14, 18, 24, 245});
+            ui.text_center_in(c_tire - 8.0f, 16.0f, rbox.y + 6.0f, tire_s, tc);
+        }
+    }
+
+    // 3. Bottom Telemetry Action Dock (clear between D-Pad & face buttons)
+    const auto btns = collect_quick_buttons(rt, page);
+    const LiveWidget* foc = rt.focused();
+    if (!btns.empty()) {
+        const float safe_w = touch ? (S.w > 700.0f ? (S.w - 248.0f) : (S.w - 182.0f)) : (S.w - 64.0f);
+        const float bgap = 6.0f;
+        std::vector<float> bws(btns.size(), 68.0f);
+        float tot_w = 0.0f;
+        for (size_t i = 0; i < btns.size(); ++i) {
+            bws[i] = std::max(btns[i].is_start ? 104.0f : 56.0f, Ui::text_width(btns[i].label) + 18.0f);
+            tot_w += bws[i];
+        }
+        tot_w += bgap * float(btns.size() - 1);
+        const float shrink = (tot_w > safe_w) ? (safe_w / tot_w) : 1.0f;
+        tot_w *= shrink;
+
+        const float dock_h = 26.0f;
+        const float dock_x = (W - tot_w) * 0.5f - 6.0f;
+        const float dock_y = H - 20.0f - dock_h - 10.0f;
+        draw_aa_fill(r, dock_x, dock_y, tot_w + 12.0f, dock_h, 5.0f, Color{10, 13, 20, 224});
+        draw_aa_frame(r, dock_x, dock_y, tot_w + 12.0f, dock_h, 5.0f, false, Color{255, 255, 255, 48});
+
+        float bx = dock_x + 6.0f;
+        for (size_t i = 0; i < btns.size(); ++i) {
+            const float bw = bws[i] * shrink;
+            const bool is_sel = (foc == btns[i].widget.get());
+            const UiRect br{bx, dock_y + 3.5f, bw, dock_h - 7.0f};
+            if (btns[i].is_start) {
+                draw_aa_fill(r, br.x, br.y, br.w, br.h, 3.5f, is_sel ? Color{226, 40, 50, 252} : Color{148, 28, 36, 220});
+                draw_aa_frame(r, br.x, br.y, br.w, br.h, 3.5f, is_sel, is_sel ? Color{255, 255, 255, 250} : Color{236, 72, 82, 180});
+            } else if (is_sel) {
+                draw_aa_fill(r, br.x, br.y, br.w, br.h, 3.5f, Color{244, 247, 252, 252});
+            } else {
+                draw_aa_fill(r, br.x, br.y, br.w, br.h, 3.5f, Color{22, 27, 38, 210});
+                draw_aa_frame(r, br.x, br.y, br.w, br.h, 3.5f, false, Color{255, 255, 255, 42});
+            }
+            const Color tcol = (is_sel && !btns[i].is_start) ? Color{12, 16, 24, 255} : Color{250, 252, 255, 255};
+            ui.text_center_in(br.x, br.w, br.y + 5.5f, Ui::clip(btns[i].label, br.w - 6.0f), tcol);
+            quick_btn_hits_.add(br, int(i));
+            ui.touch_first(br);
+            bx += bw + bgap * shrink;
+        }
+    }
+
+    // Live tooltip line bottom bar
+    const std::string tip = tooltip_of(rt, page);
+    constexpr float kFootH = 18.0f;
+    ui.fill(0, H - kFootH, W, kFootH, Color{8, 10, 15, 218});
+    ui.fill(0, H - kFootH, W, 0.8f, Color{255, 255, 255, 28});
+    ui.text_center(H - kFootH + 5.0f,
+                   !tip.empty() ? tip : dspec::tr("{Cross} CONFIRM     {Left/Right} CHOOSE ACTION     {Triangle} EXIT",
+                                                  "{Cross} PILIH     {Left/Right} GESER AKSI     {Triangle} KELUAR"),
+                   Color{226, 232, 244, 238});
+}
+
+// ============================================================================
+// 5. OptionRoot — Opsi A: Grid Kartu Kaca Gelap (3 Groups in 1 Obsidian Screen)
+// ============================================================================
+namespace {
+
+struct OptionGroup {
+    std::string title;
+    struct Tile {
+        std::shared_ptr<LiveWidget> widget;
+        std::string label;
+        std::string picture;
+        int flat_index = 0;
+    };
+    std::vector<Tile> tiles;
+};
+
+std::vector<OptionGroup> collect_option_groups(Runtime& rt, LiveWidget& page, std::vector<std::shared_ptr<LiveWidget>>& flat_tiles) {
+    std::vector<OptionGroup> groups;
+    const auto scroll = page.child("ScrollWindow");
+    const auto clip = scroll ? scroll->child("clip") : nullptr;
+    const auto space = clip ? clip->child("space") : nullptr;
+    if (!space) return groups;
+
+    for (const auto& w : space->children) {
+        if (!w || !w->visible()) continue;
+        const auto bg = w->child("bg");
+        const std::string pic = bg ? bg->data.text("image_path") : std::string();
+        if (pic.empty()) {
+            OptionGroup g;
+            g.title = trim_v5(widget_text_v5(rt, &page, w.get()));
+            if (g.title.empty()) g.title = maker_display_name(w->name);
+            groups.push_back(std::move(g));
+        } else if (w->can_focus()) {
+            if (groups.empty()) groups.push_back(OptionGroup{dspec::tr("GENERAL", "UMUM"), {}});
+            OptionGroup::Tile t;
+            t.widget = w;
+            t.picture = pic;
+            t.label = trim_v5(widget_text_v5(rt, &page, w.get()));
+            if (t.label.empty()) t.label = maker_display_name(w->name);
+            t.flat_index = int(flat_tiles.size());
+            flat_tiles.push_back(w);
+            groups.back().tiles.push_back(std::move(t));
+        }
+    }
+    // Remove any empty header groups
+    groups.erase(std::remove_if(groups.begin(), groups.end(), [](const OptionGroup& g) { return g.tiles.empty(); }), groups.end());
+    return groups;
+}
+
+} // namespace
+
+DspecMenuUi::Action DspecMenuUi::update_option(App& app, Runtime& rt, LiveWidget& page, const MenuInput& m, bool keys_on) {
+    const bool ready = keys_on && scripts_ready_v5(rt);
+    std::vector<std::shared_ptr<LiveWidget>> flat;
+    const auto groups = collect_option_groups(rt, page, flat);
+
+    for (const PointerInput::Action& a : app.pointer()) {
+        if (!ready) continue;
+        if (a.kind == PointerInput::Action::Kind::Click) {
+            if (option_back_btn_.w > 0 && option_back_btn_.contains(a.x, a.y)) {
+                begin_fade_nav(rt, int(menu::Key::Cancel));
+                return Action::None;
+            }
+        }
+        if (a.kind == PointerInput::Action::Kind::Hover || a.kind == PointerInput::Action::Kind::Click) {
+            if (const gt3r::HitArea* h = option_hits_.at(a.x, a.y)) {
+                if (h->id >= 0 && h->id < int(flat.size())) {
+                    const auto& target = flat[static_cast<std::size_t>(h->id)];
+                    const bool was = (rt.focused() == target.get());
+                    if (!was) {
+                        rt.set_focus(page, target);
+                        rt.navigate_sound(page);
+                    }
+                    if (a.kind == PointerInput::Action::Kind::Click && (!a.finger || was)) {
+                        rt.key(menu::Key::Accept);
+                        return Action::None;
+                    }
+                }
+            }
+        } else if (a.kind == PointerInput::Action::Kind::Back) {
+            begin_fade_nav(rt, int(menu::Key::Cancel));
+            return Action::None;
+        }
+    }
+
+    if (!ready) return Action::None;
+    const int dh = m.horizontal();
+    const int dv = m.vertical();
+    const LiveWidget* foc = rt.focused();
+
+    // Locate focused (group_i, col_i)
+    int gi = -1, ci = -1;
+    for (size_t g = 0; g < groups.size(); ++g) {
+        for (size_t c = 0; c < groups[g].tiles.size(); ++c) {
+            if (groups[g].tiles[c].widget.get() == foc) {
+                gi = int(g), ci = int(c);
+                break;
+            }
+        }
+    }
+    if (gi < 0 && !flat.empty() && (dh != 0 || dv != 0)) {
+        rt.set_focus(page, flat[0]);
+        rt.navigate_sound(page);
+        return Action::None;
+    }
+    if (gi >= 0) {
+        int ng = gi, nc = ci;
+        if (dh != 0) nc = std::clamp(ci + dh, 0, int(groups[static_cast<std::size_t>(gi)].tiles.size()) - 1);
+        if (dv != 0) {
+            ng = std::clamp(gi + dv, 0, int(groups.size()) - 1);
+            nc = std::min(nc, int(groups[static_cast<std::size_t>(ng)].tiles.size()) - 1);
+        }
+        if (ng != gi || nc != ci) {
+            rt.set_focus(page, groups[static_cast<std::size_t>(ng)].tiles[static_cast<std::size_t>(nc)].widget);
+            rt.navigate_sound(page);
+        }
+    }
+
+    if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) {
+        rt.key(menu::Key::Accept);
+    } else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square) || m.pressed(PadButton::Circle)) {
+        begin_fade_nav(rt, int(menu::Key::Cancel));
+    }
+    return Action::None;
+}
+
+void DspecMenuUi::render_option(App& app, Runtime& rt, LiveWidget& page, Ui& ui) {
+    option_hits_.clear();
+    option_back_btn_ = {};
+    SDL_Renderer* r = ui.renderer();
+    const float W = ui.width(), H = ui.height();
+    const UiRect& S = ui.safe();
+    const bool touch = app.touch_ui();
+
+    // 1. Deep obsidian charcoal gradient backdrop (zero PS2 light grey!)
+    ui.fill(0, 0, W, H, Color{10, 12, 18, 255});
+    dspec::draw_grad_v(r, 0, 0, W, H, Color{16, 20, 30, 255}, Color{7, 9, 14, 255});
+
+    // 2. Top Frosted Header Bar
+    constexpr float kTopH = 28.0f;
+    ui.fill(0, 0, W, kTopH, Color{12, 15, 22, 232});
+    ui.fill(0, kTopH, W, 0.8f, Color{255, 255, 255, 36});
+    const float edge_pad = touch ? 64.0f : 16.0f;
+
+    option_back_btn_ = {S.x + edge_pad, 5.0f, 56.0f, 18.0f};
+    draw_aa_fill(r, option_back_btn_.x, option_back_btn_.y, option_back_btn_.w, option_back_btn_.h, 9.0f, Color{255, 255, 255, 16});
+    draw_aa_frame(r, option_back_btn_.x, option_back_btn_.y, option_back_btn_.w, option_back_btn_.h, 9.0f, false, Color{255, 255, 255, 56});
+    ui.text_center_in(option_back_btn_.x, option_back_btn_.w, 9.5f, dspec::tr("< BACK", "< KEMBALI"), Color{230, 236, 246, 242});
+    ui.touch_first(option_back_btn_);
+
+    ui.text_center(9.5f, dspec::tr("GAME OPTIONS", "OPSI GAME"), Color{250, 252, 255, 255});
+    ui.text_right(S.right() - edge_pad, 9.5f, "GT4 D-SPEC 7", Color{176, 186, 206, 226});
+
+    // 3. 3-Group Frosted Glass Icon Card Grid (safe from D-Pad & face buttons)
+    std::vector<std::shared_ptr<LiveWidget>> flat;
+    const auto groups = collect_option_groups(rt, page, flat);
+    const LiveWidget* foc = rt.focused();
+
+    const float gx0 = S.x + (touch ? (S.w > 700.0f ? 124.0f : 88.0f) : 34.0f);
+    const float gx1 = S.right() - (touch ? (S.w > 700.0f ? 124.0f : 88.0f) : 34.0f);
+    const float gw = std::max(260.0f, gx1 - gx0);
+    const float cgap = 8.0f;
+    const int max_cols = 5;
+    const float cw = (gw - cgap * float(max_cols - 1)) / float(max_cols);
+
+    const int ng = std::max(1, int(groups.size()));
+    const float avail_h = H - kTopH - 36.0f;
+    const float ch = std::clamp((avail_h - float(ng) * 20.0f) / float(ng), 44.0f, 62.0f);
+
+    float gy = kTopH + 14.0f;
+    for (const auto& grp : groups) {
+        ui.text(gx0, gy, to_upper_v5(grp.title), Color{156, 168, 190, 228});
+        ui.fill(gx0 + Ui::text_width(to_upper_v5(grp.title)) + 8.0f, gy + 4.0f,
+                std::max(10.0f, gw - Ui::text_width(to_upper_v5(grp.title)) - 8.0f), 0.7f, Color{255, 255, 255, 26});
+        gy += 12.0f;
+
+        for (size_t i = 0; i < grp.tiles.size(); ++i) {
+            const int col = int(i) % max_cols;
+            const int row = int(i) / max_cols;
+            const auto& tile = grp.tiles[i];
+            const bool is_sel = (foc == tile.widget.get());
+            const UiRect card{gx0 + float(col) * (cw + cgap), gy + float(row) * (ch + 7.0f), cw, ch};
+
+            if (is_sel) {
+                draw_aa_fill(r, card.x, card.y, card.w, card.h, 5.5f, Color{244, 247, 252, 252});
+                draw_aa_frame(r, card.x - 1.0f, card.y - 1.0f, card.w + 2.0f, card.h + 2.0f, 6.0f, true, Color{255, 255, 255, 255});
+            } else {
+                draw_aa_fill(r, card.x, card.y, card.w, card.h, 5.5f, Color{18, 23, 33, 220});
+                draw_aa_frame(r, card.x, card.y, card.w, card.h, 5.5f, false, Color{255, 255, 255, 42});
+            }
+
+            const Color fg = is_sel ? Color{12, 16, 24, 255} : Color{234, 240, 250, 238};
+            draw_option_icon(ui, tile.picture + " " + tile.label, card.x + card.w * 0.5f, card.y + card.h * 0.38f, 18.0f, fg);
+            ui.text_center_in(card.x + 4.0f, card.w - 8.0f, card.bottom() - 13.5f, Ui::clip(tile.label, card.w - 10.0f), fg);
+
+            option_hits_.add(card, tile.flat_index);
+            ui.touch_first(card);
+        }
+        const int rows_used = (int(grp.tiles.size()) + max_cols - 1) / max_cols;
+        gy += float(rows_used) * (ch + 7.0f) + 6.0f;
+    }
+
+    // 4. Bottom Frosted Description Strip
+    constexpr float kFootH = 22.0f;
+    const std::string tip = tooltip_of(rt, page);
+    ui.fill(0, H - kFootH, W, kFootH, Color{11, 14, 20, 230});
+    ui.fill(0, H - kFootH, W, 0.8f, Color{255, 255, 255, 34});
+    ui.text_center(H - kFootH + 7.0f,
+                   !tip.empty() ? Ui::clip(tip, W - 40.0f)
+                                : dspec::tr("{Cross} OPEN SETTING     {Triangle} BACK", "{Cross} BUKA PENGATURAN     {Triangle} KEMBALI"),
+                   Color{224, 232, 244, 238});
+}
+
+// ============================================================================
+// 6. ReplayTheaterRoot — Opsi A: GT7 Showcase / Media Library
+// ============================================================================
+namespace {
+
+struct ReplayPageData {
+    std::vector<std::shared_ptr<LiveWidget>> tabs;    // Demo, Replay, Playlist
+    std::shared_ptr<LiveWidget> list_box;             // List widget
+    std::vector<std::string> items;
+    int list_sel = 0;
+    std::vector<std::shared_ptr<LiveWidget>> actions; // Play, Info, Delete, Export, Exit
+};
+
+ReplayPageData collect_replay_data(Runtime& rt, LiveWidget& page) {
+    ReplayPageData out;
+    const auto cands = menu::focus_candidates(page, false);
+    for (const auto& c : cands) {
+        if (!c.widget || !c.widget->visible()) continue;
+        const std::string nl = to_lower_v5(c.widget->name);
+        if (nl == "list" || c.widget->is("ListBox")) {
+            out.list_box = c.widget;
+            out.list_sel = std::max(0, c.widget->index());
+            for (const auto& ch : c.widget->children) {
+                if (ch && ch->visible()) {
+                    const std::string t = trim_v5(widget_text_v5(rt, &page, ch.get()));
+                    if (!t.empty()) out.items.push_back(t);
+                }
+            }
+        } else if (nl.find("demo") != std::string::npos || nl == "replay" || nl.find("playlist") != std::string::npos ||
+                   nl.find("theater") != std::string::npos || nl.find("mode") != std::string::npos) {
+            out.tabs.push_back(c.widget);
+        } else {
+            out.actions.push_back(c.widget);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+DspecMenuUi::Action DspecMenuUi::update_replay_theater(App& app, Runtime& rt, LiveWidget& page, const MenuInput& m, bool keys_on) {
+    const bool ready = keys_on && scripts_ready_v5(rt);
+    const ReplayPageData data = collect_replay_data(rt, page);
+
+    for (const PointerInput::Action& a : app.pointer()) {
+        if (!ready) continue;
+        if (a.kind == PointerInput::Action::Kind::Click) {
+            if (replay_back_btn_.w > 0 && replay_back_btn_.contains(a.x, a.y)) {
+                // Trigger Exit widget if present, else Cancel
+                for (const auto& act : data.actions) {
+                    if (to_lower_v5(act->name).find("exit") != std::string::npos) {
+                        rt.set_focus(page, act);
+                        begin_fade_nav(rt, int(menu::Key::Accept));
+                        return Action::None;
+                    }
+                }
+                begin_fade_nav(rt, int(menu::Key::Cancel));
+                return Action::None;
+            }
+            if (const gt3r::HitArea* th = replay_tab_hits_.at(a.x, a.y)) {
+                if (th->id >= 0 && th->id < int(data.tabs.size())) {
+                    rt.set_focus(page, data.tabs[static_cast<std::size_t>(th->id)]);
+                    rt.key(menu::Key::Accept);
+                    return Action::None;
+                }
+            }
+            if (const gt3r::HitArea* lh = replay_list_hits_.at(a.x, a.y)) {
+                if (data.list_box) {
+                    rt.set_focus(page, data.list_box);
+                    const int diff = lh->id - data.list_sel;
+                    const menu::Key step = diff > 0 ? menu::Key::Down : menu::Key::Up;
+                    for (int k = 0; k < std::abs(diff); ++k) rt.key(step);
+                    rt.key(menu::Key::Accept);
+                    return Action::None;
+                }
+            }
+            if (const gt3r::HitArea* ah = replay_act_hits_.at(a.x, a.y)) {
+                if (ah->id >= 0 && ah->id < int(data.actions.size())) {
+                    const auto& act = data.actions[static_cast<std::size_t>(ah->id)];
+                    rt.set_focus(page, act);
+                    rt.key(menu::Key::Accept);
+                    return Action::None;
+                }
+            }
+        } else if (a.kind == PointerInput::Action::Kind::Back) {
+            rt.key(menu::Key::Cancel);
+            return Action::None;
+        }
+    }
+
+    if (!ready) return Action::None;
+    // Delegate D-Pad directly to ReplayTheaterRoot's native 3-column focus flow so Demo/Replay/List/Play/Exit never desync
+    if (m.horizontal() < 0) rt.key(menu::Key::Left);
+    else if (m.horizontal() > 0) rt.key(menu::Key::Right);
+    if (m.vertical() < 0) rt.key(menu::Key::Up);
+    else if (m.vertical() > 0) rt.key(menu::Key::Down);
+    if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) rt.key(menu::Key::Accept);
+    else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) rt.key(menu::Key::Cancel);
+    return Action::None;
+}
+
+void DspecMenuUi::render_replay_theater(App& app, Runtime& rt, LiveWidget& page, Ui& ui) {
+    replay_tab_hits_.clear();
+    replay_list_hits_.clear();
+    replay_act_hits_.clear();
+    replay_back_btn_ = {};
+    SDL_Renderer* r = ui.renderer();
+    const float W = ui.width(), H = ui.height();
+    const UiRect& S = ui.safe();
+    const bool touch = app.touch_ui();
+
+    // 1. Full-bleed dark blurred cinematic race track backdrop (ZERO mirror seam!)
+    const Tex& bg = load_tex(card_single_, dspec_art::kCardSinglePng, dspec_art::kCardSinglePng_size);
+    draw_cover(r, bg, 0, 0, W, H, 255);
+    ui.fill(0, 0, W, H, Color{7, 10, 16, 206});
+
+    // 2. Top Frosted Header Bar
+    constexpr float kTopH = 28.0f;
+    ui.fill(0, 0, W, kTopH, Color{10, 13, 19, 228});
+    ui.fill(0, kTopH, W, 0.8f, Color{255, 255, 255, 36});
+    const float edge_pad = touch ? 64.0f : 16.0f;
+
+    replay_back_btn_ = {S.x + edge_pad, 5.0f, 64.0f, 18.0f};
+    draw_aa_fill(r, replay_back_btn_.x, replay_back_btn_.y, replay_back_btn_.w, replay_back_btn_.h, 9.0f, Color{255, 255, 255, 16});
+    draw_aa_frame(r, replay_back_btn_.x, replay_back_btn_.y, replay_back_btn_.w, replay_back_btn_.h, 9.0f, false, Color{255, 255, 255, 56});
+    ui.text_center_in(replay_back_btn_.x, replay_back_btn_.w, 9.5f, dspec::tr("< MAIN", "< MENU"), Color{230, 236, 246, 240});
+    ui.touch_first(replay_back_btn_);
+
+    ui.text(replay_back_btn_.right() + 10.0f, 9.5f, dspec::tr("REPLAY THEATER  |  SHOWCASE", "TEATER REPLAY  |  SHOWCASE"), Color{250, 252, 255, 255});
+
+    const ReplayPageData data = collect_replay_data(rt, page);
+    const LiveWidget* foc = rt.focused();
+
+    // Right status chips (count + FPV Drone ready)
+    const UiRect drone_chip{S.right() - edge_pad - 92.0f, 5.0f, 92.0f, 18.0f};
+    draw_aa_fill(r, drone_chip.x, drone_chip.y, drone_chip.w, drone_chip.h, 9.0f, Color{226, 44, 54, 48});
+    draw_aa_frame(r, drone_chip.x, drone_chip.y, drone_chip.w, drone_chip.h, 9.0f, false, Color{236, 78, 88, 160});
+    ui.text_center_in(drone_chip.x, drone_chip.w, 9.5f, "R1 FPV DRONE", Color{252, 224, 226, 248});
+
+    // 3. 3-Column Showcase Layout (safe between D-Pad & face buttons)
+    const float lx = S.x + (touch ? (S.w > 700.0f ? 116.0f : 86.0f) : 24.0f);
+    const float rx = S.right() - (touch ? (S.w > 700.0f ? 116.0f : 86.0f) : 24.0f);
+    const float body_y = kTopH + 12.0f;
+    const float body_h = H - 20.0f - body_y - 8.0f;
+
+    const float tab_w = 104.0f;
+    const float act_w = 96.0f;
+    const float mid_x = lx + tab_w + 10.0f;
+    const float mid_w = std::max(150.0f, rx - act_w - 10.0f - mid_x);
+
+    // Left Column: Source Tabs + FPV Drone Tip
+    draw_aa_fill(r, lx, body_y, tab_w, body_h, 5.5f, Color{12, 16, 24, 218});
+    draw_aa_frame(r, lx, body_y, tab_w, body_h, 5.5f, false, Color{255, 255, 255, 44});
+    ui.text(lx + 10.0f, body_y + 9.0f, dspec::tr("MEDIA SOURCE", "SUMBER MEDIA"), Color{144, 156, 178, 220});
+
+    float ty = body_y + 24.0f;
+    for (size_t i = 0; i < data.tabs.size(); ++i) {
+        const auto& tb = data.tabs[i];
+        const bool is_sel = (foc == tb.get());
+        const UiRect tr{lx + 7.0f, ty, tab_w - 14.0f, 24.0f};
+        if (is_sel) draw_aa_fill(r, tr.x, tr.y, tr.w, tr.h, 4.5f, Color{244, 247, 252, 252});
+        else {
+            draw_aa_fill(r, tr.x, tr.y, tr.w, tr.h, 4.5f, Color{22, 27, 38, 175});
+            draw_aa_frame(r, tr.x, tr.y, tr.w, tr.h, 4.5f, false, Color{255, 255, 255, 32});
+        }
+        std::string lbl = to_upper_v5(trim_v5(widget_text_v5(rt, &page, tb.get())));
+        if (lbl.empty()) lbl = maker_display_name(tb->name);
+        ui.text(tr.x + 8.0f, tr.y + 8.0f, Ui::clip(lbl, tr.w - 14.0f),
+                is_sel ? Color{12, 16, 24, 255} : Color{218, 226, 238, 232});
+        replay_tab_hits_.add(tr, int(i));
+        ui.touch_first(tr);
+        ty += 29.0f;
+    }
+
+    // FPV Drone hint box at bottom of left panel
+    const UiRect tip_box{lx + 7.0f, body_y + body_h - 44.0f, tab_w - 14.0f, 36.0f};
+    draw_aa_fill(r, tip_box.x, tip_box.y, tip_box.w, tip_box.h, 4.0f, Color{255, 255, 255, 14});
+    ui.text(tip_box.x + 6.0f, tip_box.y + 6.0f, dspec::tr("Press R1 in", "Tekan R1 saat"), Color{168, 180, 200, 225});
+    ui.text(tip_box.x + 6.0f, tip_box.y + 16.0f, dspec::tr("replay for", "replay untuk"), Color{168, 180, 200, 225});
+    ui.text(tip_box.x + 6.0f, tip_box.y + 26.0f, "FPV Drone Cam", Color{248, 250, 255, 245});
+
+    // Center Column: Media Library Cards (or crisp empty state)
+    draw_aa_fill(r, mid_x, body_y, mid_w, body_h, 5.5f, Color{12, 16, 24, 210});
+    draw_aa_frame(r, mid_x, body_y, mid_w, body_h, 5.5f, false, Color{255, 255, 255, 44});
+
+    if (data.items.empty()) {
+        ui.text_center_in(mid_x, mid_w, body_y + body_h * 0.44f,
+                          dspec::tr("No saved replays found.", "Belum ada rekaman replay tersimpan."), Color{196, 206, 222, 228});
+        ui.text_center_in(mid_x, mid_w, body_y + body_h * 0.44f + 14.0f,
+                          dspec::tr("Finish a race & save a replay to watch it here.", "Simpan replay setelah balapan untuk memutarnya di sini."),
+                          Color{140, 152, 174, 210});
+    } else {
+        const bool list_foc = (foc == data.list_box.get());
+        const int vis_cards = 4;
+        const int n = int(data.items.size());
+        const int first = (n > vis_cards) ? std::clamp(data.list_sel - vis_cards / 2, 0, n - vis_cards) : 0;
+        const float card_h = (body_h - 16.0f - float(vis_cards - 1) * 6.0f) / float(vis_cards);
+        for (int k = 0; k < vis_cards && first + k < n; ++k) {
+            const int idx = first + k;
+            const bool is_sel = (idx == data.list_sel);
+            const UiRect cr{mid_x + 8.0f, body_y + 8.0f + float(k) * (card_h + 6.0f), mid_w - 16.0f, card_h};
+            draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.5f,
+                         is_sel ? Color{30, 38, 52, 238} : Color{18, 23, 33, 206});
+            if (is_sel) {
+                draw_aa_frame(r, cr.x, cr.y, cr.w, cr.h, 4.5f, list_foc, Color{248, 250, 255, 250});
+            } else {
+                draw_aa_frame(r, cr.x, cr.y, cr.w, cr.h, 4.5f, false, Color{255, 255, 255, 36});
+            }
+            // Thumbnail preview on left of card
+            const UiRect th{cr.x + 6.0f, cr.y + 5.0f, 64.0f, cr.h - 10.0f};
+            const std::string& title = data.items[static_cast<std::size_t>(idx)];
+            const size_t dash = title.find('-');
+            const std::string guess_crs = (dash != std::string::npos) ? title.substr(0, dash) : std::string();
+            if (guess_crs.empty() || !track_preview_.draw_thumb(app, guess_crs, SDL_FRect{th.x, th.y, th.w, th.h})) {
+                draw_cover(r, bg, th.x, th.y, th.w, th.h, 210);
+            }
+            ui.text(th.right() + 9.0f, cr.y + 9.0f, Ui::clip(to_upper_v5(title), cr.w - th.w - 22.0f), Color{250, 252, 255, 255});
+            ui.text(th.right() + 9.0f, cr.y + 22.0f, dspec::tr("SAVED REPLAY  •  GT4 D-SPEC 7", "REKAMAN REPLAY  •  GT4 D-SPEC 7"),
+                    Color{154, 166, 188, 220});
+            replay_list_hits_.add(cr, idx);
+            ui.touch_first(cr);
+        }
+    }
+
+    // Right Column: Action Rail (PUTAR, INFO, HAPUS, EKSPOR, KELUAR)
+    const float act_x = rx - act_w;
+    draw_aa_fill(r, act_x, body_y, act_w, body_h, 5.5f, Color{12, 16, 24, 218});
+    draw_aa_frame(r, act_x, body_y, act_w, body_h, 5.5f, false, Color{255, 255, 255, 44});
+    ui.text(act_x + 10.0f, body_y + 9.0f, dspec::tr("ACTIONS", "AKSI REPLAY"), Color{144, 156, 178, 220});
+
+    float ay = body_y + 24.0f;
+    for (size_t i = 0; i < data.actions.size() && ay + 22.0f <= body_y + body_h - 4.0f; ++i) {
+        const auto& act = data.actions[i];
+        const bool is_sel = (foc == act.get());
+        const std::string nl = to_lower_v5(act->name);
+        const bool is_del = nl.find("del") != std::string::npos || nl.find("erase") != std::string::npos;
+        const UiRect ar{act_x + 7.0f, ay, act_w - 14.0f, 22.0f};
+        if (is_sel) {
+            draw_aa_fill(r, ar.x, ar.y, ar.w, ar.h, 4.5f, Color{244, 247, 252, 252});
+        } else if (is_del) {
+            draw_aa_fill(r, ar.x, ar.y, ar.w, ar.h, 4.5f, Color{120, 24, 34, 130});
+            draw_aa_frame(r, ar.x, ar.y, ar.w, ar.h, 4.5f, false, Color{236, 72, 82, 120});
+        } else {
+            draw_aa_fill(r, ar.x, ar.y, ar.w, ar.h, 4.5f, Color{22, 27, 38, 185});
+            draw_aa_frame(r, ar.x, ar.y, ar.w, ar.h, 4.5f, false, Color{255, 255, 255, 36});
+        }
+        std::string albl = maker_display_name(act->name);
+        if (nl == "play") albl = dspec::tr("PLAY", "PUTAR");
+        else if (nl == "exit") albl = dspec::tr("EXIT", "KELUAR");
+        else if (is_del) albl = dspec::tr("DELETE", "HAPUS");
+        ui.text_center_in(ar.x, ar.w, ar.y + 7.0f, Ui::clip(albl, ar.w - 8.0f),
+                          is_sel ? Color{12, 16, 24, 255} : (is_del ? Color{255, 168, 174, 245} : Color{224, 232, 244, 235}));
+        replay_act_hits_.add(ar, int(i));
+        ui.touch_first(ar);
+        ay += 26.0f;
+    }
+
+    constexpr float kFootH = 18.0f;
+    ui.fill(0, H - kFootH, W, kFootH, Color{10, 12, 16, 224});
+    ui.fill(0, H - kFootH, W, 0.8f, Color{255, 255, 255, 32});
+    ui.text_center(H - kFootH + 5.0f,
+                   dspec::tr("{Cross} SELECT     {Triangle} BACK     {Left/Right} SWITCH PANEL",
+                             "{Cross} PILIH     {Triangle} KEMBALI     {Left/Right} PINDAH PANEL"),
+                   Color{234, 238, 248, 240});
+}
+
+// ============================================================================
+// 7. LobbyRoot (Online Battle Home) — Opsi A: Modern Lobby Hub
+// ============================================================================
+namespace {
+
+std::array<std::shared_ptr<LiveWidget>, 8> resolve_lobby_home_widgets(LiveWidget& page) {
+    std::array<std::shared_ptr<LiveWidget>, 8> out{};
+    const auto home = page.child("Home");
+    if (!home) return out;
+    static constexpr const char* kNames[8] = {"Create", "Internet", "Code", "Local", "Address", "Player", "Server", "Leave"};
+    for (int i = 0; i < 8; ++i) out[static_cast<std::size_t>(i)] = home->child(kNames[i]);
+    return out;
+}
+
+} // namespace
+
+DspecMenuUi::Action DspecMenuUi::update_lobby(App& app, Runtime& rt, LiveWidget& page, const MenuInput& m, bool keys_on) {
+    const bool ready = keys_on && scripts_ready_v5(rt);
+    const auto w = resolve_lobby_home_widgets(page);
+
+    for (const PointerInput::Action& a : app.pointer()) {
+        if (!ready) continue;
+        if (a.kind == PointerInput::Action::Kind::Click) {
+            if (lobby_back_btn_.w > 0 && lobby_back_btn_.contains(a.x, a.y)) {
+                if (w[7]) {
+                    rt.set_focus(page, w[7]);
+                    rt.key(menu::Key::Accept);
+                } else {
+                    rt.key(menu::Key::Cancel);
+                }
+                return Action::None;
+            }
+        }
+        if (a.kind == PointerInput::Action::Kind::Hover || a.kind == PointerInput::Action::Kind::Click) {
+            if (const gt3r::HitArea* h = lobby_hits_.at(a.x, a.y)) {
+                if (h->id >= 0 && h->id < 8 && w[static_cast<std::size_t>(h->id)]) {
+                    const auto& target = w[static_cast<std::size_t>(h->id)];
+                    const bool was = (rt.focused() == target.get());
+                    if (!was) {
+                        rt.set_focus(page, target);
+                        rt.navigate_sound(page);
+                    }
+                    if (a.kind == PointerInput::Action::Kind::Click && (!a.finger || was)) {
+                        rt.key(menu::Key::Accept);
+                        return Action::None;
+                    }
+                }
+            }
+        } else if (a.kind == PointerInput::Action::Kind::Back) {
+            rt.key(menu::Key::Cancel);
+            return Action::None;
+        }
+    }
+
+    if (!ready) return Action::None;
+    const LiveWidget* foc = rt.focused();
+    int cur = 0;
+    for (int i = 0; i < 8; ++i)
+        if (w[static_cast<std::size_t>(i)] && foc == w[static_cast<std::size_t>(i)].get()) cur = i;
+
+    const int dh = m.horizontal();
+    const int dv = m.vertical();
+    int next = cur;
+    if (dh > 0 && cur < 5) next = (cur <= 1) ? 5 : (cur <= 3 ? 6 : 7);
+    else if (dh < 0 && cur >= 5) next = (cur == 5) ? 0 : (cur == 6 ? 2 : 4);
+    else if (dv != 0) {
+        if (cur < 5) next = std::clamp(cur + dv, 0, 4);
+        else next = std::clamp(cur + dv, 5, 7);
+    }
+    if (next != cur && w[static_cast<std::size_t>(next)]) {
+        rt.set_focus(page, w[static_cast<std::size_t>(next)]);
+        rt.navigate_sound(page);
+    }
+    if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) rt.key(menu::Key::Accept);
+    else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square) || m.pressed(PadButton::Circle)) rt.key(menu::Key::Cancel);
+    return Action::None;
+}
+
+void DspecMenuUi::render_lobby(App& app, Runtime& rt, LiveWidget& page, Ui& ui) {
+    lobby_hits_.clear();
+    lobby_back_btn_ = {};
+    SDL_Renderer* r = ui.renderer();
+    const float W = ui.width(), H = ui.height();
+    const UiRect& S = ui.safe();
+    const bool touch = app.touch_ui();
+
+    // 1. Full-bleed dark motorsport backdrop (ZERO mirror seam!)
+    const Tex& bg = load_tex(card_2p_, dspec_art::kCard2PPng, dspec_art::kCard2PPng_size);
+    draw_cover(r, bg, 0, 0, W, H, 255);
+    ui.fill(0, 0, W, H, Color{7, 10, 16, 212});
+
+    // 2. Top Frosted Header Bar
+    constexpr float kTopH = 28.0f;
+    ui.fill(0, 0, W, kTopH, Color{10, 13, 19, 232});
+    ui.fill(0, kTopH, W, 0.8f, Color{255, 255, 255, 36});
+    const float edge_pad = touch ? 64.0f : 16.0f;
+
+    lobby_back_btn_ = {S.x + edge_pad, 5.0f, 68.0f, 18.0f};
+    draw_aa_fill(r, lobby_back_btn_.x, lobby_back_btn_.y, lobby_back_btn_.w, lobby_back_btn_.h, 9.0f, Color{255, 255, 255, 16});
+    draw_aa_frame(r, lobby_back_btn_.x, lobby_back_btn_.y, lobby_back_btn_.w, lobby_back_btn_.h, 9.0f, false, Color{255, 255, 255, 56});
+    ui.text_center_in(lobby_back_btn_.x, lobby_back_btn_.w, 9.5f, dspec::tr("< ARCADE", "< ARCADE"), Color{230, 236, 246, 240});
+    ui.touch_first(lobby_back_btn_);
+
+    ui.text(lobby_back_btn_.right() + 10.0f, 9.5f, dspec::tr("ONLINE BATTLE  |  MULTIPLAYER", "BALAP ONLINE  |  MULTIPLAYER"),
+            Color{250, 252, 255, 255});
+
+    // Online Relay Status pill top-right
+    const UiRect relay_pill{S.right() - edge_pad - 96.0f, 5.0f, 96.0f, 18.0f};
+    draw_aa_fill(r, relay_pill.x, relay_pill.y, relay_pill.w, relay_pill.h, 9.0f, Color{22, 74, 52, 160});
+    draw_aa_frame(r, relay_pill.x, relay_pill.y, relay_pill.w, relay_pill.h, 9.0f, false, Color{94, 230, 168, 160});
+    ui.text_center_in(relay_pill.x, relay_pill.w, 9.5f, dspec::tr("RELAY READY", "RELAY AKTIF"), Color{144, 246, 198, 250});
+
+    // 3. Two-Column Modern Lobby Hub (Left 5-item menu list + Right Driver & Server cards)
+    const auto w = resolve_lobby_home_widgets(page);
+    const LiveWidget* foc = rt.focused();
+    const float lx = S.x + (touch ? (S.w > 700.0f ? 118.0f : 86.0f) : 28.0f);
+    const float rx = S.right() - (touch ? (S.w > 700.0f ? 118.0f : 86.0f) : 28.0f);
+    const float body_y = kTopH + 16.0f;
+    const float body_h = H - 20.0f - body_y - 12.0f;
+    const float total_w = std::max(280.0f, rx - lx);
+    const float left_w = total_w * 0.54f;
+    const float right_x = lx + left_w + 12.0f;
+    const float right_w = std::max(120.0f, rx - right_x);
+
+    // Left 5-item glass panel (senada Main Menu Opsi B)
+    draw_aa_fill(r, lx, body_y, left_w, body_h, 6.0f, Color{12, 16, 24, 220});
+    draw_aa_frame(r, lx, body_y, left_w, body_h, 6.0f, false, Color{255, 255, 255, 48});
+    ui.text(lx + 12.0f, body_y + 10.0f, dspec::tr("SELECT CONNECTION MODE", "PILIH MODE KONEKSI"), Color{146, 158, 180, 220});
+
+    const float row_gap = 6.0f;
+    const float row_h = (body_h - 32.0f - 4.0f * row_gap) / 5.0f;
+    float ry = body_y + 24.0f;
+    for (int i = 0; i < 5; ++i) {
+        const auto& item = w[static_cast<std::size_t>(i)];
+        const bool is_sel = (item && foc == item.get());
+        const UiRect rr{lx + 10.0f, ry, left_w - 20.0f, row_h};
+        if (is_sel) draw_aa_fill(r, rr.x, rr.y, rr.w, rr.h, 4.5f, Color{244, 247, 252, 252});
+        else {
+            draw_aa_fill(r, rr.x, rr.y, rr.w, rr.h, 4.5f, Color{22, 27, 38, 180});
+            draw_aa_frame(r, rr.x, rr.y, rr.w, rr.h, 4.5f, false, Color{255, 255, 255, 30});
+        }
+        std::string lbl = item ? trim_v5(widget_text_v5(rt, &page, item->child("label").get())) : std::string();
+        std::string info = item ? trim_v5(widget_text_v5(rt, &page, item->child("info").get())) : std::string();
+        char num[8];
+        std::snprintf(num, sizeof(num), "0%d", i + 1);
+        const Color fg = is_sel ? Color{12, 16, 24, 255} : Color{242, 246, 254, 245};
+        const Color sub_fg = is_sel ? Color{56, 66, 84, 230} : Color{154, 166, 186, 222};
+        ui.text(rr.x + 10.0f, rr.y + 6.0f, std::string(num) + "  " + Ui::clip(to_upper_v5(lbl), rr.w - 44.0f), fg);
+        if (!info.empty()) ui.text(rr.x + 26.0f, rr.y + 17.5f, Ui::clip(info, rr.w - 42.0f), sub_fg);
+        if (is_sel) draw_chevron_r(r, rr.right() - 10.0f, rr.y + rr.h * 0.5f, 3.5f, fg);
+        lobby_hits_.add(rr, i);
+        ui.touch_first(rr);
+        ry += row_h + row_gap;
+    }
+
+    // Right Column: Driver Profile Card + Relay Server Card + Exit Button
+    const std::string player_name = w[5] ? trim_v5(widget_text_v5(rt, &page, w[5]->child("info").get())) : "Player1";
+    const std::string relay_addr = w[6] ? trim_v5(widget_text_v5(rt, &page, w[6]->child("info").get())) : "relay";
+
+    const UiRect pcard{right_x, body_y, right_w, body_h * 0.44f};
+    const bool p_sel = (w[5] && foc == w[5].get());
+    draw_aa_fill(r, pcard.x, pcard.y, pcard.w, pcard.h, 6.0f, p_sel ? Color{34, 42, 58, 240} : Color{12, 16, 24, 220});
+    draw_aa_frame(r, pcard.x, pcard.y, pcard.w, pcard.h, 6.0f, p_sel, p_sel ? Color{250, 252, 255, 252} : Color{255, 255, 255, 48});
+    ui.text(pcard.x + 12.0f, pcard.y + 10.0f, dspec::tr("DRIVER PROFILE", "PROFIL PEMBALAP"), Color{146, 158, 180, 225});
+    draw_shadow_big_v5(ui, pcard.x + 12.0f, pcard.y + 24.0f, Ui::clip(player_name.empty() ? "Player1" : player_name, pcard.w - 24.0f),
+                       2, Color{252, 254, 255, 255});
+    ui.text(pcard.x + 12.0f, pcard.bottom() - 16.0f, dspec::tr("Tap / X to change name", "Ketuk / X ubah nama"), Color{164, 176, 198, 215});
+    lobby_hits_.add(pcard, 5);
+    ui.touch_first(pcard);
+
+    const UiRect scard{right_x, pcard.bottom() + 8.0f, right_w, body_h * 0.36f};
+    const bool s_sel = (w[6] && foc == w[6].get());
+    draw_aa_fill(r, scard.x, scard.y, scard.w, scard.h, 6.0f, s_sel ? Color{34, 42, 58, 240} : Color{12, 16, 24, 220});
+    draw_aa_frame(r, scard.x, scard.y, scard.w, scard.h, 6.0f, s_sel, s_sel ? Color{250, 252, 255, 252} : Color{255, 255, 255, 48});
+    ui.text(scard.x + 12.0f, scard.y + 10.0f, dspec::tr("RELAY SERVER", "SERVER RELAY"), Color{146, 158, 180, 225});
+    ui.text_right(scard.right() - 12.0f, scard.y + 10.0f, "ONLINE", Color{118, 242, 182, 245});
+    ui.text(scard.x + 12.0f, scard.y + 26.0f, Ui::clip(relay_addr, scard.w - 24.0f), Color{246, 250, 255, 250});
+    ui.text(scard.x + 12.0f, scard.bottom() - 14.0f, dspec::tr("Tap / X to configure relay", "Ketuk / X atur relay"), Color{164, 176, 198, 215});
+    lobby_hits_.add(scard, 6);
+    ui.touch_first(scard);
+
+    const UiRect lbtn{right_x, scard.bottom() + 8.0f, right_w, std::max(22.0f, body_y + body_h - scard.bottom() - 8.0f)};
+    const bool l_sel = (w[7] && foc == w[7].get());
+    draw_aa_fill(r, lbtn.x, lbtn.y, lbtn.w, lbtn.h, 5.0f, l_sel ? Color{244, 247, 252, 252} : Color{18, 23, 33, 212});
+    if (!l_sel) draw_aa_frame(r, lbtn.x, lbtn.y, lbtn.w, lbtn.h, 5.0f, false, Color{255, 255, 255, 48});
+    ui.text_center_in(lbtn.x, lbtn.w, lbtn.y + (lbtn.h - 8.0f) * 0.5f,
+                      dspec::tr("EXIT TO ARCADE", "KELUAR KE ARCADE"),
+                      l_sel ? Color{12, 16, 24, 255} : Color{226, 232, 244, 238});
+    lobby_hits_.add(lbtn, 7);
+    ui.touch_first(lbtn);
+
+    constexpr float kFootH = 18.0f;
+    const std::string tip = tooltip_of(rt, page);
+    ui.fill(0, H - kFootH, W, kFootH, Color{10, 12, 16, 224});
+    ui.fill(0, H - kFootH, W, 0.8f, Color{255, 255, 255, 32});
+    ui.text_center(H - kFootH + 5.0f,
+                   !tip.empty() ? Ui::clip(tip, W - 40.0f)
+                                : dspec::tr("{Cross} ENTER     {Triangle} BACK TO ARCADE", "{Cross} MASUK     {Triangle} KEMBALI KE ARCADE"),
+                   Color{234, 238, 248, 240});
+}
+
+// ============================================================================
+// 8. HomeRoot (Ddd's Home / Garasi) — Opsi B: Minimalist Glass Sidebar & Full Garage Hero
+// ============================================================================
+namespace {
+
+struct HomeItem {
+    std::shared_ptr<LiveWidget> widget;
+    std::string label;
+};
+
+std::vector<HomeItem> collect_home_items(Runtime& rt, LiveWidget& page) {
+    std::vector<HomeItem> out;
+    const auto cands = menu::focus_candidates(page, false);
+    for (const auto& c : cands) {
+        if (!c.widget || !c.widget->visible()) continue;
+        HomeItem hi;
+        hi.widget = c.widget;
+        const std::string nl = to_lower_v5(c.widget->name);
+        if (nl.find("garage") != std::string::npos) hi.label = dspec::tr("GARAGE", "GARASI");
+        else if (nl.find("status") != std::string::npos) hi.label = dspec::tr("CAREER STATUS", "STATUS KARIER");
+        else if (nl.find("option") != std::string::npos) hi.label = dspec::tr("GAME OPTIONS", "OPSI GAME");
+        else if (nl.find("photo") != std::string::npos) hi.label = "PHOTO LAB";
+        else if (nl.find("trade") != std::string::npos) hi.label = dspec::tr("TRADE CARS", "TUKAR MOBIL");
+        else if (nl.find("diary") != std::string::npos) hi.label = "DIARY";
+        else if (nl.find("save") != std::string::npos) hi.label = dspec::tr("SAVE GAME", "SIMPAN GAME");
+        else {
+            hi.label = to_upper_v5(trim_v5(widget_text_v5(rt, &page, c.widget.get())));
+            if (hi.label.empty()) hi.label = maker_display_name(c.widget->name);
+        }
+        out.push_back(std::move(hi));
+    }
+    return out;
+}
+
+} // namespace
+
+DspecMenuUi::Action DspecMenuUi::update_home(App& app, Runtime& rt, LiveWidget& page, const MenuInput& m, bool keys_on) {
+    const bool ready = keys_on && scripts_ready_v5(rt);
+    const auto items = collect_home_items(rt, page);
+
+    for (const PointerInput::Action& a : app.pointer()) {
+        if (!ready) continue;
+        if (a.kind == PointerInput::Action::Kind::Click) {
+            if (home_back_btn_.w > 0 && home_back_btn_.contains(a.x, a.y)) {
+                begin_fade_nav(rt, int(menu::Key::Cancel));
+                return Action::None;
+            }
+        }
+        if (a.kind == PointerInput::Action::Kind::Hover || a.kind == PointerInput::Action::Kind::Click) {
+            if (const gt3r::HitArea* h = home_hits_.at(a.x, a.y)) {
+                if (h->id >= 0 && h->id < int(items.size())) {
+                    const auto& target = items[static_cast<std::size_t>(h->id)].widget;
+                    const bool was = (rt.focused() == target.get());
+                    if (!was) {
+                        rt.set_focus(page, target);
+                        rt.navigate_sound(page);
+                    }
+                    if (a.kind == PointerInput::Action::Kind::Click && (!a.finger || was)) {
+                        rt.key(menu::Key::Accept);
+                        return Action::None;
+                    }
+                }
+            }
+        } else if (a.kind == PointerInput::Action::Kind::Back) {
+            begin_fade_nav(rt, int(menu::Key::Cancel));
+            return Action::None;
+        }
+    }
+
+    if (!ready) return Action::None;
+    const int dv = m.vertical();
+    const int dh = m.horizontal();
+    const LiveWidget* foc = rt.focused();
+    const int step = (dv != 0) ? dv : dh;
+    if (step != 0 && !items.empty()) {
+        int cur = 0;
+        for (size_t i = 0; i < items.size(); ++i)
+            if (foc == items[i].widget.get()) cur = int(i);
+        const int next = std::clamp(cur + step, 0, int(items.size()) - 1);
+        if (next != cur) {
+            rt.set_focus(page, items[static_cast<std::size_t>(next)].widget);
+            rt.navigate_sound(page);
+        }
+    }
+    if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) rt.key(menu::Key::Accept);
+    else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square) || m.pressed(PadButton::Circle)) {
+        begin_fade_nav(rt, int(menu::Key::Cancel));
+    }
+    return Action::None;
+}
+
+void DspecMenuUi::render_home(App& app, Runtime& rt, LiveWidget& page, Ui& ui) {
+    home_hits_.clear();
+    home_back_btn_ = {};
+    SDL_Renderer* r = ui.renderer();
+    const float W = ui.width(), H = ui.height();
+    const UiRect& S = ui.safe();
+    const bool touch = app.touch_ui();
+
+    // 1. Full-bleed Dark Modern Architectural Garage Hero Backdrop (zero mirror seam!)
+    const Tex& bg = load_tex(card_garage_, dspec_art::kCardGaragePng, dspec_art::kCardGaragePng_size);
+    draw_cover(r, bg, 0, 0, W, H, 255);
+    dspec::draw_grad_h(r, 0, 0, W * 0.56f, H, Color{6, 8, 12, 212}, Color{6, 8, 12, 28});
+    dspec::draw_grad_v(r, 0, 0, W, 42.0f, Color{6, 8, 12, 180}, Color{6, 8, 12, 0});
+
+    // 2. Top Frosted Bar: < BACK | HOME | DAY & Cr.
+    constexpr float kTopH = 26.0f;
+    ui.fill(0, 0, W, kTopH, Color{10, 12, 18, 215});
+    ui.fill(0, kTopH, W, 0.8f, Color{255, 255, 255, 34});
+    const float edge_pad = touch ? 64.0f : 16.0f;
+
+    home_back_btn_ = {S.x + edge_pad, 4.0f, 56.0f, 18.0f};
+    draw_aa_fill(r, home_back_btn_.x, home_back_btn_.y, home_back_btn_.w, home_back_btn_.h, 9.0f, Color{255, 255, 255, 16});
+    draw_aa_frame(r, home_back_btn_.x, home_back_btn_.y, home_back_btn_.w, home_back_btn_.h, 9.0f, false, Color{255, 255, 255, 56});
+    ui.text_center_in(home_back_btn_.x, home_back_btn_.w, 8.5f, dspec::tr("< BACK", "< KEMBALI"), Color{230, 236, 246, 240});
+    ui.touch_first(home_back_btn_);
+
+    ui.text(home_back_btn_.right() + 10.0f, 8.5f, dspec::tr("HOME GARAGE", "RUMAH & GARASI"), Color{250, 252, 255, 255});
+
+    const menu::GameState& g = rt.game();
+    const s64 day_num = (g.today >= menu::GameState::kFirstDay) ? s64(g.today - menu::GameState::kFirstDay + 1) : 1;
+    const std::string day_str = std::string(dspec::tr("DAY ", "HARI ")) + std::to_string(day_num);
+    const std::string cr_str = "Cr. " + format_commas_v5(g.money);
+    const float cr_w = Ui::text_width(cr_str) + 16.0f;
+    const UiRect cr_chip{S.right() - edge_pad - cr_w, 4.0f, cr_w, 18.0f};
+    draw_aa_fill(r, cr_chip.x, cr_chip.y, cr_chip.w, cr_chip.h, 9.0f, Color{56, 44, 14, 180});
+    draw_aa_frame(r, cr_chip.x, cr_chip.y, cr_chip.w, cr_chip.h, 9.0f, false, Color{245, 208, 97, 155});
+    ui.text_center_in(cr_chip.x, cr_chip.w, 8.5f, cr_str, Color{248, 218, 118, 252});
+    ui.text_right(cr_chip.x - 10.0f, 8.5f, day_str, Color{216, 224, 238, 235});
+
+    // 3. Left Asymmetric Glass Sidebar (senada Main Menu Opsi B, safely clear of D-Pad!)
+    const auto items = collect_home_items(rt, page);
+    const LiveWidget* foc = rt.focused();
+    const float px = S.x + (touch ? (S.w > 700.0f ? 142.0f : 98.0f) : 28.0f);
+    const float pw = touch ? 196.0f : 210.0f;
+    const float row_h = 23.0f;
+    const float ph = 28.0f + float(std::max<size_t>(1, items.size())) * row_h + 8.0f;
+    const float py = std::max(kTopH + 14.0f, (H - 18.0f - ph) * 0.5f);
+
+    draw_aa_fill(r, px, py, pw, ph, 6.0f, Color{12, 16, 24, 224});
+    draw_aa_frame(r, px, py, pw, ph, 6.0f, false, Color{255, 255, 255, 50});
+    ui.text(px + 12.0f, py + 10.0f, dspec::tr("HOME & GARAGE", "MENU RUMAH & GARASI"), Color{148, 160, 182, 224});
+
+    float ry = py + 24.0f;
+    for (size_t i = 0; i < items.size(); ++i) {
+        const bool is_sel = (foc == items[i].widget.get());
+        const UiRect rr{px + 8.0f, ry, pw - 16.0f, row_h - 3.0f};
+        if (is_sel) {
+            draw_aa_fill(r, rr.x, rr.y, rr.w, rr.h, 4.5f, Color{244, 247, 252, 252});
+        }
+        char num[8];
+        std::snprintf(num, sizeof(num), "0%d", int(i + 1));
+        const Color fg = is_sel ? Color{12, 16, 24, 255} : Color{216, 224, 238, 235};
+        ui.text(rr.x + 9.0f, rr.y + 6.0f, std::string(num) + "  " + Ui::clip(items[i].label, rr.w - 38.0f), fg);
+        if (is_sel) draw_chevron_r(r, rr.right() - 8.0f, rr.y + rr.h * 0.5f, 3.2f, fg);
+        home_hits_.add(rr, int(i));
+        ui.touch_first(rr);
+        ry += row_h;
+    }
+
+    // 4. Top-Right Compact Floating Stats Card (leaves garage hero architecture open!)
+    const float st_w = 186.0f, st_h = 56.0f;
+    const float st_x = S.right() - edge_pad - st_w;
+    const float st_y = kTopH + 16.0f;
+    draw_aa_fill(r, st_x, st_y, st_w, st_h, 6.0f, Color{12, 16, 24, 214});
+    draw_aa_frame(r, st_x, st_y, st_w, st_h, 6.0f, false, Color{255, 255, 255, 48});
+    ui.text(st_x + 12.0f, st_y + 9.0f, dspec::tr("QUICK STATS", "STATISTIK SINGKAT"), Color{150, 162, 184, 224});
+
+    const std::string garage_cnt = std::to_string(g.garage_count());
+    const std::string aspec_pts = std::to_string(g.score);
+    u32 bspec_sum = 0;
+    for (u16 v : g.bspec_book) bspec_sum += v;
+    const std::string bspec_pts = std::to_string(bspec_sum / 100);
+    const std::array<std::pair<const char*, std::string>, 3> stats = {{
+        {dspec::tr("CARS", "MOBIL"), garage_cnt},
+        {"A-SPEC", aspec_pts},
+        {"B-SPEC", bspec_pts},
+    }};
+    const float sw = (st_w - 20.0f) / 3.0f;
+    for (int i = 0; i < 3; ++i) {
+        const float sx = st_x + 10.0f + float(i) * sw;
+        ui.text(sx, st_y + 23.0f, stats[static_cast<std::size_t>(i)].first, Color{144, 156, 178, 215});
+        ui.text(sx, st_y + 35.0f, stats[static_cast<std::size_t>(i)].second,
+                i == 1 ? Color{248, 216, 108, 252} : Color{250, 252, 255, 255});
+    }
+
+    // 5. Footer Bar
+    constexpr float kFootH = 18.0f;
+    const std::string tip = tooltip_of(rt, page);
+    ui.fill(0, H - kFootH, W, kFootH, Color{10, 12, 16, 220});
+    ui.fill(0, H - kFootH, W, 0.8f, Color{255, 255, 255, 32});
+    ui.text_center(H - kFootH + 5.0f,
+                   !tip.empty() ? Ui::clip(tip, W - 40.0f)
+                                : dspec::tr("{Cross} ENTER     {Triangle} BACK     {Up/Down} SELECT",
+                                            "{Cross} MASUK     {Triangle} KEMBALI     {Up/Down} PILIH"),
+                   Color{234, 238, 248, 240});
+}
+
+} // namespace gt4r

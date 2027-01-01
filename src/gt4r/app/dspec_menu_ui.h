@@ -1,37 +1,47 @@
 #pragma once
 
-// GT4 D-Spec 7 (UI v4): Native HD UI renderer for ArcadeProject's four flagship menus
-// when Menu style == GT7 Dark Glass:
-//   1. TopRoot      - Main Menu (Opsi B: asymmetric left glass panel clear of D-Pad, uniform rows,
-//                     anti-aliased frosted white pill, flush auto-wrapping description bar, right hero logo & Porsche)
-//   2. GameRoot     - Arcade Mode Selection (Forza Motorsport 5-card layout: GARAGE + 2x2 modes,
-//                     safe Garage & Online return-to-arcade hops, preserved focus)
-//   3. CategoryRoot - Single Race / Time Trial / 2-Player Battle (Ide 3: asymmetric left category panel
-//                     with live full-bleed dynamic backdrop & featured category card — zero chrome slop)
-//   4. CourseRoot   - Circuit Selection (Opsi 1 GT7 World Circuits Hero: full-bleed per-course photo,
-//                     official logo, spec bar, Normal/Reverse pills, real RNW4 S1/S2/S3 sector map, 5-card carousel)
+// GT4 D-Spec 7 (UI v5): Native HD UI renderer for flagship GT4 menus when Menu style == GT7 Dark Glass:
+//   Bab A (Core Racing Flow):
+//     1. TopRoot       - Main Menu (Opsi B: asymmetric left glass panel, Porsche GT3 RS sunset)
+//     2. GameRoot      - Arcade Mode Selection (Forza Motorsport 5-card layout + safe Garage/Online hops)
+//     3. CategoryRoot  - Track Category Select (Ide 3: asymmetric left list + dynamic full-bleed backdrop)
+//     4. CourseRoot    - Circuit Selection (GT7 World Circuits Hero + real RNW4 S1/S2/S3 sector map)
+//     5. MakerRoot     - Manufacturer Select (Opsi 1: GT7 Brand Central — vertical flag rail + glass logo grid)
+//     6. CarRoot       - Car Showroom (Opsi 3: AC EVO Paddock Telemetry — live 3D CarFace + telemetry sheet + filmstrip)
+//     7. SettingPopup  - Driving Options Modal (Opsi A: centered GT7 Dark Glass modal over live 3D CarRoot)
+//     8. QuickGrid     - Pre-Race Starting Grid (Opsi B: F1 Broadcast Grid + crimson telemetry action dock)
+//   Bab B (Supporting Menus):
+//     9. OptionRoot        - Game Options (Opsi A: dark obsidian 3-group glass icon card grid)
+//    10. ReplayTheaterRoot - Replay Theater (Opsi A: GT7 Showcase media cards + R1 FPV Drone tip + action rail)
+//    11. LobbyRoot         - Online Battle Home (Opsi A: Modern Lobby Hub — 5-item left glass menu + driver/relay cards)
+//    12. HomeRoot          - Ddd's Home / Garage (Opsi B: minimalist left glass sidebar + dark garage hero + mini stats)
 //
 // All rounded corners use pre-baked analytical SDF 9-slice textures for silky-smooth anti-aliasing.
-// Underlying GT4 scripts, sounds, save state, and transitions remain 100% intact.
+// Underlying GT4 scripts, sounds, save state, 3D CarFace, and transitions remain 100% intact.
 
 #include "app/ui.h"
+#include "formats/tex1.h"
 #include "gt4r/app/track_preview.h"
 
 #include <SDL3/SDL_render.h>
 
 #include <array>
+#include <cstdint>
 #include <deque>
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace gt4r {
 
 class App;
+class MenuCars;
 
 namespace menu {
 struct LiveWidget;
+class Project;
 class Runtime;
 } // namespace menu
 
@@ -51,6 +61,10 @@ public:
     // True when D-Spec 7 native HD UI owns rendering and input for the current menu page.
     bool active(menu::Runtime* rt, bool player) const;
 
+    // True when the active page is a live 3D car showroom page (CarRoot / SettingPopup over CarRoot)
+    // so the host menu viewer knows to tick MenuCars::begin_frame / end_frame.
+    bool needs_3d_cars(menu::Runtime* rt, bool player) const;
+
     // Advances the Arcade -> GT Mode Garage / Online -> Arcade hop state machine (runs every frame).
     void step_garage_hop(App& app, menu::Runtime& rt);
 
@@ -67,10 +81,25 @@ public:
     Action update(App& app, menu::Runtime& rt, const gt3r::MenuInput& m, bool keys_on);
 
     // Draws the active HD menu page across the full logical viewport.
-    void render(App& app, menu::Runtime& rt, gt3r::Ui& ui);
+    // `cars` is optional (passed from screen_menu_viewer so CarRoot / SettingPopup draw the real 3D car).
+    void render(App& app, menu::Runtime& rt, gt3r::Ui& ui, MenuCars* cars = nullptr);
 
 private:
-    enum class PageKind { None, TopRoot, GameRoot, CategoryRoot, CourseRoot };
+    enum class PageKind {
+        None,
+        TopRoot,
+        GameRoot,
+        CategoryRoot,
+        CourseRoot,
+        MakerRoot,
+        CarRoot,
+        SettingPopup,
+        QuickGrid,
+        OptionRoot,
+        ReplayTheaterRoot,
+        LobbyRoot,
+        HomeRoot,
+    };
     enum class GarageHop { None, ToGtMode, OpeningGarage, InHomeFromArcade, InGarage, ReturnArcade, InOnline };
 
     struct PendingNav {
@@ -86,6 +115,12 @@ private:
         SDL_Texture* tex = nullptr;
         int w = 0, h = 0;
         bool tried = false;
+    };
+
+    struct CachedGtTex {
+        SDL_Texture* tex = nullptr;
+        int w = 0, h = 0;
+        std::uint64_t used = 0;
     };
 
     // Cached real RNW4 circuit layout + S1/S2/S3 sector splits for CourseRoot map display
@@ -110,6 +145,13 @@ private:
     void ensure_aa_textures();
     void begin_fade_nav(menu::Runtime& rt, int key);
 
+    // Dynamic GT4 image / mod picture texture upload helper (for maker logos, flags, car thumbs, car logos)
+    SDL_Texture* upload_gt_image(const gt3r::Tex1::Image* img, int& out_w, int& out_h);
+    bool draw_widget_image(App& app, menu::Runtime& rt, const menu::LiveWidget& page, const std::string& path, bool from_disk,
+                           const SDL_FRect& dst, bool cover, uint8_t alpha = 255);
+    bool draw_car_thumb(App& app, menu::Runtime& rt, const menu::LiveWidget& page, const std::string& car_code,
+                        const std::string& fallback_path, bool from_disk, const SDL_FRect& dst);
+
     // Anti-aliased SDF 9-slice rounded rectangle drawing helpers (zero jagged curves)
     void draw_9slice(SDL_Renderer* r, SDL_Texture* tex, float x, float y, float w, float h, float radius, gt3r::Color c, bool draw_center) const;
     void draw_aa_fill(SDL_Renderer* r, float x, float y, float w, float h, float radius, gt3r::Color c) const;
@@ -119,12 +161,14 @@ private:
     void draw_cover(SDL_Renderer* r, const Tex& t, float x, float y, float w, float h, uint8_t alpha = 255) const;
     void draw_poly_fill(SDL_Renderer* r, const SDL_FPoint* pts, int count, gt3r::Color c) const;
     void draw_thick_line(SDL_Renderer* r, float x0, float y0, float x1, float y1, float thickness, gt3r::Color c) const;
+    std::string resolve_course_name(App& app, menu::Runtime& rt, const menu::LiveWidget& page, const std::string& label, const menu::LiveWidget* row_widget = nullptr) const;
+    float resolve_course_length(App& app, menu::Runtime& rt, const std::string& label);
 
     // CourseRoot sector map loader & renderer
     const SectorMap& load_sector_map(App& app, const std::string& label);
     void draw_sector_map(App& app, gt3r::Ui& ui, const std::string& label, const gt3r::UiRect& box);
 
-    // Per-page update & render
+    // Per-page update & render (v4 flagship pages in dspec_menu_ui.cpp)
     Action update_top(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
     Action update_game(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
     Action update_category(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
@@ -134,6 +178,25 @@ private:
     void render_game(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
     void render_category(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
     void render_course(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
+
+    // Per-page update & render (v5 Bab A & Bab B pages in dspec_menu_ui_v5.cpp)
+    Action update_maker(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
+    Action update_car(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
+    Action update_setting_popup(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
+    Action update_quick_grid(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
+    Action update_option(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
+    Action update_replay_theater(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
+    Action update_lobby(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
+    Action update_home(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
+
+    void render_maker(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
+    void render_car(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui, MenuCars* cars, bool dimmed_for_popup = false);
+    void render_setting_popup(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui, MenuCars* cars);
+    void render_quick_grid(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
+    void render_option(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
+    void render_replay_theater(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
+    void render_lobby(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
+    void render_home(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
 
     // Helpers to resolve GT4's real widgets on GameRoot, CategoryRoot & CourseRoot
     std::array<std::shared_ptr<menu::LiveWidget>, 5> resolve_game_cards(menu::LiveWidget& page) const;
@@ -158,7 +221,12 @@ private:
     SDL_Texture* aa_ring_thin_tex_ = nullptr;
     SDL_Texture* aa_ring_bold_tex_ = nullptr;
 
-    // Track previews & cached RNW4 sector maps for CourseRoot
+    // Dynamic texture cache for GT4 project & disk images (maker logos, flags, car thumbnails, car logos)
+    std::map<std::uint64_t, CachedGtTex> gt_tex_cache_;
+    std::map<std::string, std::unique_ptr<gt3r::Tex1::Image>> gt_disk_img_cache_;
+    std::uint64_t gt_tex_frame_ = 0;
+
+    // Track previews & cached RNW4 sector maps for CourseRoot & ReplayTheaterRoot
     TrackPreview track_preview_;
     std::map<std::string, SectorMap> sector_maps_;
     std::deque<std::string> sector_map_lru_;
@@ -186,6 +254,42 @@ private:
     bool course_has_reverse_ = false;
     bool course_in_dir_mode_ = false;
     bool course_dir_reverse_ = false;
+
+    // UI v5 hitboxes & lightweight scroll/filter state
+    gt3r::HitList maker_hits_;
+    gt3r::HitList maker_tab_hits_;
+    gt3r::HitList maker_country_hits_;
+    gt3r::UiRect maker_back_btn_{};
+    int maker_country_filter_ = -1; // -1 = ALL countries
+    int maker_scroll_row_ = 0;
+
+    gt3r::HitList car_hits_;
+    gt3r::HitList color_hits_;
+    gt3r::UiRect car_back_btn_{};
+
+    gt3r::HitList popup_row_hits_;
+    gt3r::HitList popup_left_hits_;
+    gt3r::HitList popup_right_hits_;
+    gt3r::UiRect popup_ok_btn_{};
+    gt3r::UiRect popup_cancel_btn_{};
+
+    gt3r::HitList quick_btn_hits_;
+    gt3r::UiRect quick_prev_rows_btn_{};
+    gt3r::UiRect quick_next_rows_btn_{};
+
+    gt3r::HitList option_hits_;
+    gt3r::UiRect option_back_btn_{};
+
+    gt3r::HitList replay_tab_hits_;
+    gt3r::HitList replay_list_hits_;
+    gt3r::HitList replay_act_hits_;
+    gt3r::UiRect replay_back_btn_{};
+
+    gt3r::HitList lobby_hits_;
+    gt3r::UiRect lobby_back_btn_{};
+
+    gt3r::HitList home_hits_;
+    gt3r::UiRect home_back_btn_{};
 
     GarageHop hop_ = GarageHop::None;
     int hop_frames_ = 0;

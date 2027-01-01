@@ -907,7 +907,10 @@ private:
         if (dspec_custom) {
             menu_button_ = {};
             kit_bar_ = {};
-            dspec_menu_.render(*app_, *runtime_, ui);
+            const bool want_cars = cars_ && dspec_menu_.needs_3d_cars(runtime_.get(), player_);
+            if (want_cars) cars_->begin_frame(runtime_->frame(), runtime_->motion_frame());
+            dspec_menu_.render(*app_, *runtime_, ui, want_cars ? cars_.get() : nullptr);
+            if (want_cars) cars_->end_frame();
             if (const float cover = runtime_->fade_cover(); cover > 0)
                 ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, u8(std::clamp(cover, 0.0f, 1.0f) * 255.0f)});
             dspec_menu_.render_fade(ui);
