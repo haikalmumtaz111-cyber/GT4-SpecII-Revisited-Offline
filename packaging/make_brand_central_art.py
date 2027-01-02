@@ -315,6 +315,241 @@ def make_chevron_down() -> Image.Image:
     return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
 
 
+def make_opt_transmission() -> Image.Image:
+    """Pure-white H-pattern shifter icon (col 6, row 2) for tinting via SDL_SetTextureColorMod."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    lw = 16
+    xs = [64, 128, 192]
+    y_top, y_mid, y_bot = 68, 128, 188
+    # Horizontal neutral rail
+    d.line([xs[0], y_mid, xs[2], y_mid], fill=fg, width=lw)
+    # 3 vertical gates (left/center go top..bot, right goes top..mid like 5-speed+R)
+    for x in (xs[0], xs[1]):
+        d.line([x, y_top, x, y_bot], fill=fg, width=lw)
+    d.line([xs[2], y_top, xs[2], y_mid], fill=fg, width=lw)
+    # Crisp circular shift nodes at gear tips
+    nr = 15
+    for x, y in [(xs[0], y_top), (xs[1], y_top), (xs[2], y_top), (xs[0], y_bot), (xs[1], y_bot)]:
+        d.ellipse([x - nr, y - nr, x + nr, y + nr], fill=fg)
+    # Rounded cap on neutral right junction
+    d.ellipse([xs[2] - lw * 0.5, y_mid - lw * 0.5, xs[2] + lw * 0.5, y_mid + lw * 0.5], fill=fg)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_opt_steering() -> Image.Image:
+    """Pure-white 3-spoke racing steering wheel icon (col 7, row 2)."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    cx, cy = S * 0.5, S * 0.5
+    r = 86
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=fg, width=18)
+    # Center hub ring
+    hr = 24
+    d.ellipse([cx - hr, cy - hr, cx + hr, cy + hr], fill=fg)
+    d.ellipse([cx - 9, cy - 9, cx + 9, cy + 9], fill=(0, 0, 0, 0))
+    # 3 spokes (left, right, bottom)
+    d.line([cx - r + 10, cy - 6, cx - hr + 4, cy - 2], fill=fg, width=17)
+    d.line([cx + hr - 4, cy - 2, cx + r - 10, cy - 6], fill=fg, width=17)
+    d.line([cx, cy + hr - 4, cx, cy + r - 10], fill=fg, width=18)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_opt_tire() -> Image.Image:
+    """Pure-white motorsport tire & alloy rim icon (col 8, row 2)."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    cx, cy = S * 0.5, S * 0.5
+    # Thick outer tire sidewall
+    r_out = 88
+    d.ellipse([cx - r_out, cy - r_out, cx + r_out, cy + r_out], outline=fg, width=26)
+    # Inner rim ring
+    r_rim = 50
+    d.ellipse([cx - r_rim, cy - r_rim, cx + r_rim, cy + r_rim], outline=fg, width=10)
+    # 5 alloy spokes
+    for i in range(5):
+        a = -math.pi / 2 + i * (2 * math.pi / 5)
+        x1 = cx + math.cos(a) * (r_rim - 3)
+        y1 = cy + math.sin(a) * (r_rim - 3)
+        d.line([cx, cy, x1, y1], fill=fg, width=11)
+    # Center hub
+    d.ellipse([cx - 14, cy - 14, cx + 14, cy + 14], fill=fg)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_opt_laps() -> Image.Image:
+    """Pure-white lap/repeat loop arrows icon (col 9, row 2)."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    lw = 16
+    x0, y0, x1, y1 = 54, 72, 202, 184
+    r = 28
+    # Top track segment going right -> arrow at right
+    d.arc([x0, y0, x0 + r * 2, y0 + r * 2], 180, 270, fill=fg, width=lw)
+    d.line([x0 + r - 2, y0 + lw * 0.5 - 1, x1 - 24, y0 + lw * 0.5 - 1], fill=fg, width=lw)
+    d.line([x0 + lw * 0.5 - 1, y0 + r - 2, x0 + lw * 0.5 - 1, y0 + 54], fill=fg, width=lw)
+    # Top-right arrowhead
+    ax, ay = x1 - 6, y0 + lw * 0.5 - 1
+    d.polygon([(ax, ay), (ax - 32, ay - 22), (ax - 32, ay + 22)], fill=fg)
+
+    # Bottom track segment going left -> arrow at left
+    d.arc([x1 - r * 2, y1 - r * 2, x1, y1], 0, 90, fill=fg, width=lw)
+    d.line([x0 + 24, y1 - lw * 0.5 + 1, x1 - r + 2, y1 - lw * 0.5 + 1], fill=fg, width=lw)
+    d.line([x1 - lw * 0.5 + 1, y1 - 54, x1 - lw * 0.5 + 1, y1 - r + 2], fill=fg, width=lw)
+    # Bottom-left arrowhead
+    bx, by = x0 + 6, y1 - lw * 0.5 + 1
+    d.polygon([(bx, by), (bx + 32, by - 22), (bx + 32, by + 22)], fill=fg)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_opt_ai() -> Image.Image:
+    """Pure-white precision 8-tooth gear / AI difficulty icon (col 10, row 2)."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    cx, cy = S * 0.5, S * 0.5
+    r_base = 64
+    r_tip = 88
+    teeth = 8
+    pts = []
+    for i in range(teeth):
+        a0 = i * (2 * math.pi / teeth)
+        step = (2 * math.pi / teeth)
+        for frac, rad in [(0.0, r_base), (0.14, r_base), (0.24, r_tip), (0.50, r_tip), (0.60, r_base)]:
+            a = a0 + frac * step
+            pts.append((cx + math.cos(a) * rad, cy + math.sin(a) * rad))
+    d.polygon(pts, fill=fg)
+    # Punch crisp inner hole
+    d.ellipse([cx - 34, cy - 34, cx + 34, cy + 34], fill=(0, 0, 0, 0))
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_opt_play() -> Image.Image:
+    """Pure-white crisp right-pointing play triangle (col 11, row 2) for START RACE CTA."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    pts = [(78, 56), (204, 128), (78, 200)]
+    d.polygon(pts, fill=fg)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_gt4_dspec_badge(out_path: Path) -> None:
+    """Render an authentic, razor-sharp 4x-supersampled GT4 D-SPEC 7 motorsport header lockup.
+    Matches the bold slanted white GT + tall crimson 4 + crisp italic D-SPEC 7 below.
+    """
+    from PIL import ImageFont
+
+    W, H = 1024, 512  # 4x supersampled -> 256x128 final RGBA
+    shear = 0.24      # Forward italic racing slant
+
+    def shear_pt(x: float, y: float, y_ref: float = 220.0):
+        return (x + (y_ref - y) * shear, y)
+
+    def shear_poly(pts):
+        return [shear_pt(x, y) for x, y in pts]
+
+    # --- Layer 1: Authentic curved-C motorsport "GT" (matching preview Foto 1) ---
+    # Draw un-sheared high-res mask first, then apply smooth affine italic shear!
+    def build_gt_mask() -> Image.Image:
+        m = Image.new("L", (W, H), 0)
+        md = ImageDraw.Draw(m)
+        # Smooth rounded-capsule "G" outer shell: x=[76..384], y=[52..292]
+        md.rounded_rectangle([76, 52, 384, 292], radius=108, fill=255)
+        # Flatten right top of G so it merges cleanly into T's continuous top bar
+        md.rectangle([200, 52, 624, 110], fill=255)
+        # Cut smooth inner cavity of G
+        md.rounded_rectangle([146, 110, 326, 234], radius=56, fill=0)
+        # Open the right-side mouth of G above the horizontal crossbar
+        md.rectangle([250, 110, 396, 154], fill=0)
+        # Crisp horizontal tongue of G + right vertical stem of G
+        md.rectangle([226, 154, 368, 206], fill=255)
+        md.rectangle([302, 154, 372, 292], fill=255)
+        # Trim lower-right corner of G slightly to keep curve clean
+        md.rectangle([372, 110, 412, 292], fill=0)
+        # Vertical stem of T (crisp wide stem under continuous top bar)
+        md.rectangle([422, 106, 502, 292], fill=255)
+        # Shear forward by `shear` around y=220
+        # PIL affine inverse matrix maps output (x',y') -> input (x,y): x = x' - (y_ref - y') * shear
+        return m.transform((W, H), Image.Transform.AFFINE,
+                           (1.0, shear, -220.0 * shear, 0.0, 1.0, 0.0),
+                           resample=Image.Resampling.BICUBIC)
+
+    gt_mask = build_gt_mask()
+
+    # --- Layer 2: Tall aggressive crimson-red "4" tucked closely next to T ---
+    def draw_four(draw: ImageDraw.ImageDraw, col, ox=0.0, oy=0.0):
+        def sp(pts):
+            return [(x + ox, y + oy) for x, y in shear_poly(pts)]
+
+        # Vertical stem (full height, tucked right next to T)
+        draw.polygon(sp([
+            (748, 52), (828, 52), (828, 444), (740, 444),
+        ]), fill=col)
+        # Horizontal crossbar
+        draw.polygon(sp([
+            (544, 258), (892, 258), (880, 322), (544, 322),
+        ]), fill=col)
+        # Diagonal arm connecting top of stem to left end of crossbar
+        draw.polygon(sp([
+            (748, 52), (816, 52), (642, 264), (544, 264),
+        ]), fill=col)
+
+    four_mask = Image.new("L", (W, H), 0)
+    draw_four(ImageDraw.Draw(four_mask), 255)
+
+    # Compose soft drop shadow
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    shad = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    shad.paste((0, 0, 0, 145), (6, 10), gt_mask)
+    shad.paste((0, 0, 0, 155), (6, 10), four_mask)
+    shad = shad.filter(ImageFilter.GaussianBlur(radius=9))
+    im = Image.alpha_composite(im, shad)
+
+    # Paste crisp white GT
+    white_layer = Image.new("RGBA", (W, H), (248, 250, 255, 255))
+    im.paste(white_layer, (0, 0), gt_mask)
+
+    # Paste metallic crimson-red "4" with subtle vertical highlight gradient
+    four_grad = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    fgd = ImageDraw.Draw(four_grad)
+    for y in range(48, 450):
+        t = (y - 48) / 402.0
+        r_c = int(round(244 - 38 * t))
+        g_c = int(round(40 - 18 * t))
+        b_c = int(round(48 - 14 * t))
+        fgd.line([0, y, W, y], fill=(r_c, g_c, b_c, 255))
+    im.paste(four_grad, (0, 0), four_mask)
+
+    # --- Layer 3: Crisp slanted italic "D-SPEC 7" tucked cleanly under GT ---
+    font_candidates = [
+        "/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSansBoldOblique.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ]
+    font_path = next((p for p in font_candidates if Path(p).exists()), None)
+    sub_font = ImageFont.truetype(font_path, 108) if font_path else ImageFont.load_default()
+    sub_text = "D-SPEC 7"
+
+    sub_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sub_d = ImageDraw.Draw(sub_layer)
+    sub_d.text((66, 330), sub_text, font=sub_font, fill=(0, 0, 0, 150))
+    sub_layer = sub_layer.filter(ImageFilter.GaussianBlur(radius=4))
+    im = Image.alpha_composite(im, sub_layer)
+
+    d = ImageDraw.Draw(im)
+    d.text((62, 324), sub_text, font=sub_font, fill=(240, 244, 252, 252))
+
+    # Crop tight around content with minimal balanced padding so aspect ratio fits header cleanly
+    final = im.resize((256, 128), Image.Resampling.LANCZOS)
+    final.save(out_path, format="PNG", optimize=True)
+    print(f"Wrote {out_path} ({out_path.stat().st_size} bytes)")
+
+
 def main():
     out_dir = Path(__file__).resolve().parent / "dspec_ui"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -330,11 +565,20 @@ def main():
     atlas.paste(make_ps_button("circle"), (3 * CELL, 2 * CELL))
     atlas.paste(make_ps_button("square"), (4 * CELL, 2 * CELL))
     atlas.paste(make_chevron_down(), (5 * CELL, 2 * CELL))
+    atlas.paste(make_opt_transmission(), (6 * CELL, 2 * CELL))
+    atlas.paste(make_opt_steering(), (7 * CELL, 2 * CELL))
+    atlas.paste(make_opt_tire(), (8 * CELL, 2 * CELL))
+    atlas.paste(make_opt_laps(), (9 * CELL, 2 * CELL))
+    atlas.paste(make_opt_ai(), (10 * CELL, 2 * CELL))
+    atlas.paste(make_opt_play(), (11 * CELL, 2 * CELL))
 
     out_path = out_dir / "brand_central_icons.png"
     atlas.save(out_path, format="PNG", optimize=True)
     print(f"Wrote {out_path} ({out_path.stat().st_size} bytes)")
 
+    make_gt4_dspec_badge(out_dir / "gt4_dspec_badge.png")
+
 
 if __name__ == "__main__":
     main()
+

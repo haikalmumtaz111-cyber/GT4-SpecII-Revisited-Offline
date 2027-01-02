@@ -43,6 +43,8 @@ extern const unsigned char kBrandCentralIconsPng[];
 extern const std::size_t kBrandCentralIconsPng_size;
 extern const unsigned char kPaddockGarageBgPng[];
 extern const std::size_t kPaddockGarageBgPng_size;
+extern const unsigned char kGt4DspecBadgePng[];
+extern const std::size_t kGt4DspecBadgePng_size;
 } // namespace dspec_art
 
 namespace {
@@ -273,9 +275,8 @@ void draw_option_icon(Ui& ui, const std::string& key, float cx, float cy, float 
     }
 }
 
-// Draw a GT4 ColorChipFace swatch natively as a clean pill / bar
-void draw_gt_color_chip(Ui& ui, const LiveWidget& chip_widget, const UiRect& dst) {
-    const std::array<u32, 4> word = menu::chip_words(chip_widget.data);
+// Draw a GT4 4-word color chip natively as a clean pill / bar
+void draw_chip_words(Ui& ui, const std::array<u32, 4>& word, const UiRect& dst) {
     int n = 0;
     for (const u32 v : word) n += (v >> 24) & 1;
     if (n <= 0) {
@@ -296,6 +297,83 @@ void draw_gt_color_chip(Ui& ui, const LiveWidget& chip_widget, const UiRect& dst
     }
     // Subtle top specular sheen
     ui.fill(dst.x, dst.y, dst.w, dst.h * 0.28f, Color{255, 255, 255, 42});
+}
+
+void draw_gt_color_chip(Ui& ui, const LiveWidget& chip_widget, const UiRect& dst) {
+    draw_chip_words(ui, menu::chip_words(chip_widget.data), dst);
+}
+
+struct SpecDbPaint {
+    std::string name;
+    std::array<u32, 4> chip{};
+};
+
+// Reads a car's genuine factory paint swatches & names directly from GT4 SpecDb
+// (matching game_natives.cpp + save_editor_cars.cpp getColorNum rules).
+std::vector<SpecDbPaint> collect_specdb_paints(db::SpecDb* db, const std::string& car_code) {
+    std::vector<SpecDbPaint> out;
+    if (!db || car_code.empty()) return out;
+
+    const db::Labels* cars_lbl = db->labels("GENERIC_CAR");
+    const std::optional<u32> car_id = cars_lbl ? cars_lbl->id(car_code) : std::nullopt;
+    if (!car_id) return out;
+
+    auto rd32 = [](ByteSpan b, size_t o) -> u32 {
+        if (o + 4 > b.size()) return 0;
+        return u32(b[o]) | (u32(b[o + 1]) << 8) | (u32(b[o + 2]) << 16) | (u32(b[o + 3]) << 24);
+    };
+
+    const db::Table* car_paints = nullptr;
+    const db::Table* paints = nullptr;
+    std::string chosen_lang;
+    const std::array<std::string, 4> try_langs = {{db->language(), "american", "british", "japanese"}};
+    for (const std::string& lang : try_langs) {
+        if (lang.empty()) continue;
+        const db::Table* cp = db->table("CAR_VARIATION_" + lang);
+        const db::Table* pt = db->table("VARIATION" + lang);
+        if (cp && pt) {
+            car_paints = cp;
+            paints = pt;
+            chosen_lang = lang;
+            break;
+        }
+    }
+    if (!car_paints || !paints) return out;
+
+    const db::Strings* names_pool = db->strings(db->prologue() ? "UnistrDB" : (chosen_lang + "_StrDB"));
+    const ByteSpan crow = car_paints->row(*car_id);
+    if (crow.size() < 4) return out;
+
+    size_t first = 0;
+    const size_t n = paints->rows(rd32(crow, 0), first);
+    if (n == 0) return out;
+
+    out.resize(n);
+    for (size_t i = 0; i < n; ++i) {
+        const ByteSpan r = paints->row_at(first + i);
+        const u32 at = rd32(r, 0x04);
+        SpecDbPaint& dst = out[(at >= 1 && at <= n) ? (at - 1) : i];
+        if (names_pool && r.size() >= 0x10) {
+            dst.name = trim_v5(names_pool->at(rd32(r, 0x0C)));
+        }
+        if (r.size() >= 0x34) {
+            for (int k = 0; k < 4; ++k) dst.chip[static_cast<std::size_t>(k)] = rd32(r, 0x24 + size_t(k) * 4);
+        } else if (r.size() >= 0x27) {
+            dst.chip[0] = u32(r[0x24]) | (u32(r[0x25]) << 8) | (u32(r[0x26]) << 16) | 0x1000000u;
+        }
+        if (!(dst.chip[0] & 0x1000000u) && r.size() >= 0x27) {
+            dst.chip[0] = u32(r[0x24]) | (u32(r[0x25]) << 8) | (u32(r[0x26]) << 16) | 0x1000000u;
+        }
+    }
+
+    // Respect GT4's hidden final paint flag (GENERIC_CAR row[0x12] & 2 -> last paint hidden in showroom)
+    if (out.size() > 1) {
+        if (const db::Table* gc = db->table("GENERIC_CAR")) {
+            const ByteSpan gcr = gc->row(*car_id);
+            if (gcr.size() > 0x12 && (gcr[0x12] & 2)) out.pop_back();
+        }
+    }
+    return out;
 }
 
 // Real telemetry stats & engine dyno curves pulled from GT4 SpecDB (ENGINE/CHASSIS/DRIVETRAIN/GEAR) + tooltip fallback
@@ -680,6 +758,15 @@ void draw_brand_icon(SDL_Renderer* r, SDL_Texture* atlas, int col, int row, cons
     SDL_RenderTexture(r, atlas, &src, &dst);
 }
 
+void draw_brand_icon_tinted(SDL_Renderer* r, SDL_Texture* atlas, int col, int row, const SDL_FRect& dst, Color tint) {
+    if (!r || !atlas || dst.w <= 0.5f || dst.h <= 0.5f) return;
+    SDL_SetTextureColorMod(atlas, tint.r, tint.g, tint.b);
+    SDL_SetTextureAlphaMod(atlas, tint.a);
+    const SDL_FRect src{float(col * 64), float(row * 64), 64.0f, 64.0f};
+    SDL_RenderTexture(r, atlas, &src, &dst);
+    SDL_SetTextureColorMod(atlas, 255, 255, 255);
+}
+
 void draw_corner_brackets(SDL_Renderer* r, const UiRect& box, float offset, float arm, float thick, Color c) {
     if (!r) return;
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
@@ -869,8 +956,10 @@ struct CarPageData {
     std::shared_ptr<LiveWidget> col_box;   // ColScroll::SelectBox
     std::vector<CarThumbItem> cars;
     std::vector<std::shared_ptr<LiveWidget>> colors;
+    std::vector<SpecDbPaint> spec_paints;
     int car_sel = 0;
     int col_sel = 0;
+    int active_car_color = 0;
     bool in_color_mode = false;
     std::string current_car_code;
     std::string current_car_name;
@@ -1232,10 +1321,20 @@ CarPageData collect_car_data(Runtime& rt, App& app, LiveWidget& page) {
         if (!out.colors.empty()) out.col_sel = std::clamp(out.col_sel, 0, int(out.colors.size()) - 1);
     }
 
+    // Also pull the car's genuine factory paints directly from SpecDb so SPESIFIKASI & WARNA
+    // always show the car's real paint(s) and count even before pressing X to open ColScroll.
+    out.spec_paints = collect_specdb_paints(app.db(), out.current_car_code);
+    if (out.car_face && out.car_face->data.has("car_color")) {
+        out.active_car_color = std::max(0, int(std::lround(out.car_face->data.number("car_color"))));
+    } else {
+        out.active_car_color = out.col_sel;
+    }
+
     const LiveWidget* foc = rt.focused();
     if (foc) {
         if (foc->name == "ColItem" || (out.col_box && foc->parent_widget() == out.col_box.get())) {
             out.in_color_mode = true;
+            out.active_car_color = out.col_sel;
         }
     }
 
@@ -1297,14 +1396,141 @@ CarPageData collect_car_data(Runtime& rt, App& app, LiveWidget& page) {
 }
 
 // ============================================================================
-// SettingPopup (Driving Options — Opsi A Modal) row collector
+// SettingPopup (Driving Options — Opsi A Modal) row collector & widget cycler
 // ============================================================================
+enum class PopupRowIcon { Transmission, Steering, Tire, Laps, Ai, Generic };
+
 struct PopupOptionRow {
-    std::shared_ptr<LiveWidget> widget; // focusable widget (OptionMenu or composite)
+    std::shared_ptr<LiveWidget> widget; // focusable widget (OptionMenu, SliderBar, ScaleBar, or Button)
     std::string label;
     std::string value;
+    PopupRowIcon icon = PopupRowIcon::Generic;
     bool is_ok = false;
 };
+
+int popup_icon_atlas_col(PopupRowIcon ic) {
+    switch (ic) {
+        case PopupRowIcon::Transmission: return 6;
+        case PopupRowIcon::Steering: return 7;
+        case PopupRowIcon::Tire: return 8;
+        case PopupRowIcon::Laps: return 9;
+        case PopupRowIcon::Ai: return 10;
+        case PopupRowIcon::Generic: return 10;
+    }
+    return 10;
+}
+
+std::string first_nonempty_text_outside(Runtime& rt, LiveWidget& page, const LiveWidget& root, const LiveWidget* skip) {
+    if (&root == skip) return {};
+    if (root.is("TextFace")) {
+        const std::string t = trim_v5(widget_text_v5(rt, &page, &root));
+        if (!t.empty()) return t;
+    }
+    for (const auto& ch : root.children) {
+        if (!ch || ch.get() == skip) continue;
+        const std::string t = first_nonempty_text_outside(rt, page, *ch, skip);
+        if (!t.empty()) return t;
+    }
+    return {};
+}
+
+std::string localize_popup_value(const std::string& raw_val) {
+    const std::string v = trim_v5(raw_val);
+    const std::string u = to_upper_v5(v);
+    if (u == "AUTOMATIC" || u == "AT") return dspec::tr("AUTOMATIC", "OTOMATIS");
+    if (u == "MANUAL" || u == "MT") return "MANUAL";
+    if (u == "NONE" || u == "OFF") return dspec::tr("NONE", "MATI");
+    if (u == "TCS ONLY") return dspec::tr("TCS ONLY", "HANYA TCS");
+    if (u == "ASM ONLY") return dspec::tr("ASM ONLY", "HANYA ASM");
+    if (u == "TCS & ASM" || u == "ASM & TCS" || u == "TCS+ASM") return "TCS & ASM";
+    return u;
+}
+
+// Cycles a GT4 OptionMenu, SliderBar, or ScaleBar cleanly through GT4's real widget lifecycle
+// so onPopupOpen / onValueChanged / onPopupClosed scripts and sounds always fire!
+bool cycle_popup_widget(Runtime& rt, LiveWidget& page, LiveWidget& w, int dir, bool wrap) {
+    if (dir == 0) return false;
+    dir = (dir > 0) ? 1 : -1;
+
+    if (w.is("OptionMenu")) {
+        rt.set_focus(page, w.self());
+        const bool was_open = (w.data.number("is_popuped") != 0);
+        if (!was_open) {
+            rt.key(menu::Key::Accept); // Runs option_open -> onPopupOpen (may populate/enable items)
+        }
+        std::vector<std::shared_ptr<LiveWidget>> items;
+        if (const auto pop = w.child("popup")) {
+            if (const auto vb = pop->child("vbox")) {
+                for (const auto& ch : vb->children) {
+                    if (ch && ch->is_composite()) items.push_back(ch);
+                }
+            }
+        }
+        const int n = int(items.size());
+        if (n <= 1) {
+            if (w.data.number("is_popuped") != 0) {
+                rt.set_focus(page, w.self());
+                rt.key(menu::Key::Cancel);
+            }
+            return false;
+        }
+        const int cur = std::clamp(w.index(), 0, n - 1);
+        int next = -1;
+        for (int step = 1; step < n; ++step) {
+            int cand = cur + dir * step;
+            if (wrap) cand = ((cand % n) + n) % n;
+            else if (cand < 0 || cand >= n) break;
+            if (!items[static_cast<std::size_t>(cand)]->insensitive()) {
+                next = cand;
+                break;
+            }
+        }
+        rt.set_focus(page, w.self());
+        if (next < 0 || next == cur) {
+            if (w.data.number("is_popuped") != 0) rt.key(menu::Key::Cancel);
+            return false;
+        }
+        w.set_property("index", script::Value::integer(next));
+        rt.key(menu::Key::Accept); // Runs option_close -> arrange_option_menu + onValueChanged + onPopupClosed!
+        return true;
+    }
+
+    if (w.is("SliderBar") || w.is("ScaleBar")) {
+        const bool popup_mode = w.is("SliderBar") ? (w.data.number("popup") != 0) : (w.child("popup") != nullptr);
+        const bool along_x = w.is("SliderBar") ? (w.data.number("direction") == 0) : (w.data.number("horizontal") != 0);
+        const menu::Key step_key = along_x ? (dir > 0 ? menu::Key::Right : menu::Key::Left)
+                                           : (dir > 0 ? menu::Key::Down : menu::Key::Up);
+        rt.set_focus(page, w.self());
+        if (popup_mode && w.data.number("is_popuped") == 0) {
+            rt.key(menu::Key::Accept); // Opens slider popup cleanly
+        }
+        const int before_idx = w.index();
+        const float before_val = w.data.number("value");
+        rt.key(step_key);
+
+        // If wrap requested (e.g. pressing Cross on a slider at its max), wrap around to min
+        if (wrap && dir > 0 && w.is("SliderBar") && w.index() == before_idx && w.data.has("min")) {
+            const int lo = int(w.data.number("min"));
+            const int hi = int(w.data.number("max"));
+            if (hi > lo && before_idx >= hi) {
+                w.set_property("index", script::Value::integer(lo));
+                if (w.data.number("has_script") != 0) {
+                    rt.call_now(w, "onValueChanged", {rt.context(), script::Value::integer(lo)});
+                }
+            }
+        }
+        const bool changed = w.is("SliderBar") ? (w.index() != before_idx) : (std::fabs(w.data.number("value") - before_val) > 1e-4f);
+        if (popup_mode && w.data.number("is_popuped") != 0) {
+            rt.set_focus(page, w.self());
+            rt.key(menu::Key::Accept); // Commits and closes slider popup
+        }
+        return changed;
+    }
+
+    rt.set_focus(page, w.self());
+    rt.key(dir > 0 ? menu::Key::Right : menu::Key::Left);
+    return true;
+}
 
 std::vector<PopupOptionRow> collect_popup_rows(Runtime& rt, LiveWidget& page) {
     std::vector<PopupOptionRow> out;
@@ -1321,33 +1547,95 @@ std::vector<PopupOptionRow> collect_popup_rows(Runtime& rt, LiveWidget& page) {
             out.push_back(std::move(row));
             continue;
         }
-        // Check parent row for label (e.g. Transmission::label + Transmission::OptionMenu)
-        if (const LiveWidget* par = c.widget->parent_widget()) {
-            if (const auto lbl = par->child("label")) row.label = trim_v5(widget_text_v5(rt, &page, lbl.get()));
-            if (row.label.empty()) {
-                for (const auto& sib : par->children) {
-                    if (sib && sib.get() != c.widget.get() && sib->is("TextFace")) {
-                        const std::string t = trim_v5(widget_text_v5(rt, &page, sib.get()));
-                        if (!t.empty()) {
-                            row.label = t;
-                            break;
-                        }
-                    }
+
+        // Gather path hints and sibling TextFace labels up to 2 ancestor levels
+        std::string path_hint = nl;
+        std::string raw_label;
+        const LiveWidget* cur_up = c.widget.get();
+        for (int depth = 0; depth < 2 && cur_up; ++depth) {
+            const LiveWidget* par = cur_up->parent_widget();
+            if (!par || par == &page) break;
+            path_hint += " " + to_lower_v5(par->name);
+            if (raw_label.empty()) {
+                if (const auto lbl = par->child("label")) {
+                    raw_label = trim_v5(widget_text_v5(rt, &page, lbl.get()));
+                }
+                if (raw_label.empty()) {
+                    raw_label = first_nonempty_text_outside(rt, page, *par, cur_up);
                 }
             }
+            cur_up = par;
         }
-        if (row.label.empty()) row.label = maker_display_name(c.widget->name);
+
+        // Extract current displayed value cleanly
         row.value = trim_v5(widget_text_v5(rt, &page, c.widget.get()));
-        if (row.value.empty() && c.widget->is("OptionMenu")) {
+        if (c.widget->is("OptionMenu")) {
             const int idx = c.widget->index();
             if (const auto pop = c.widget->child("popup")) {
                 if (const auto vb = pop->child("vbox")) {
-                    if (idx >= 0 && idx < int(vb->children.size())) {
-                        row.value = trim_v5(widget_text_v5(rt, &page, vb->children[static_cast<std::size_t>(idx)].get()));
+                    std::vector<std::shared_ptr<LiveWidget>> items;
+                    for (const auto& ch : vb->children) {
+                        if (ch && ch->is_composite()) items.push_back(ch);
+                    }
+                    if (idx >= 0 && idx < int(items.size())) {
+                        const std::string item_txt = trim_v5(widget_text_v5(rt, &page, items[static_cast<std::size_t>(idx)].get()));
+                        if (!item_txt.empty()) row.value = item_txt;
                     }
                 }
             }
+        } else if (c.widget->is("SliderBar")) {
+            if (row.value.empty()) {
+                const int idx = c.widget->index();
+                const int lo = int(c.widget->data.number("min"));
+                if (lo < 0 && idx > 0) row.value = "+" + std::to_string(idx);
+                else row.value = std::to_string(idx);
+            }
         }
+
+        // Classify row semantically from ancestor path, sibling label, AND current value
+        // so rows NEVER fall back to raw internal widget names like "OPTIONMENU" or "SLIDER"!
+        const std::string hint = to_lower_v5(path_hint + " " + raw_label);
+        const std::string val_low = to_lower_v5(row.value);
+        auto has = [](const std::string& s, const char* sub) { return s.find(sub) != std::string::npos; };
+
+        if (has(hint, "trans") || has(hint, "gear") || has(hint, "shift") ||
+            val_low == "automatic" || val_low == "manual" || val_low == "at" || val_low == "mt") {
+            row.icon = PopupRowIcon::Transmission;
+            row.label = dspec::tr("TRANSMISSION", "TRANSMISI");
+        } else if (has(hint, "assist") || has(hint, "aid") || has(hint, "tcs") || has(hint, "asm") ||
+                   has(val_low, "tcs") || has(val_low, "asm")) {
+            row.icon = PopupRowIcon::Steering;
+            row.label = dspec::tr("DRIVING AIDS", "BANTUAN KEMUDI");
+        } else if (has(hint, "tire") || has(hint, "tyre") ||
+                   has(val_low, "racing") || has(val_low, "sports") || has(val_low, "normal") ||
+                   has(val_low, "comfort") || has(val_low, "dirt") || has(val_low, "snow") ||
+                   val_low == "sm" || val_low == "sh" || val_low == "ss" ||
+                   val_low == "rm" || val_low == "rh" || val_low == "rs" ||
+                   val_low == "r1" || val_low == "r2" || val_low == "r3" || val_low == "r4" || val_low == "r5" ||
+                   val_low == "s1" || val_low == "s2" || val_low == "s3" || val_low == "n1" || val_low == "n2" || val_low == "n3") {
+            row.icon = PopupRowIcon::Tire;
+            row.label = dspec::tr("TIRES", "BAN");
+        } else if (has(hint, "lap")) {
+            row.icon = PopupRowIcon::Laps;
+            row.label = dspec::tr("NO. OF LAPS", "JUMLAH LAP");
+        } else if (has(hint, "enemy") || has(hint, "level") || has(hint, "diff") || has(hint, "ai") ||
+                   has(hint, "power") || has(hint, "weight") || c.widget->is("SliderBar")) {
+            if (has(hint, "power")) {
+                row.icon = PopupRowIcon::Ai;
+                row.label = dspec::tr("POWER", "TENAGA");
+            } else if (has(hint, "weight")) {
+                row.icon = PopupRowIcon::Ai;
+                row.label = dspec::tr("WEIGHT", "BOBOT");
+            } else {
+                row.icon = PopupRowIcon::Ai;
+                row.label = dspec::tr("AI DIFFICULTY", "KESULITAN AI");
+            }
+        } else {
+            row.icon = PopupRowIcon::Generic;
+            row.label = !raw_label.empty() ? raw_label : maker_display_name(c.widget->name);
+        }
+
+        row.value = localize_popup_value(row.value);
         out.push_back(std::move(row));
     }
     return out;
@@ -2092,6 +2380,7 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
     const ParsedCarStats st = parse_car_stats(tooltip_of(rt, page), app.db(), data.current_car_code);
     const Tex& pbg = load_tex(paddock_bg_, dspec_art::kPaddockGarageBgPng, dspec_art::kPaddockGarageBgPng_size);
     const Tex& icons = load_tex(brand_icons_, dspec_art::kBrandCentralIconsPng, dspec_art::kBrandCentralIconsPng_size);
+    const Tex& badge = load_tex(gt4_dspec_badge_, dspec_art::kGt4DspecBadgePng, dspec_art::kGt4DspecBadgePng_size);
 
     // 1. HD Flat-Floor Paddock Garage Backdrop with subtle camera-synced parallax
     ui.fill(0, 0, W, H, Color{10, 12, 16, 255});
@@ -2107,8 +2396,10 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
                         Color{205, 222, 245, 18}, Color{205, 222, 245, 0});
 
     // Gentle atmospheric vignette on outer top/bottom edges so HUD & filmstrip stay crisp
-    dspec::draw_grad_v(r, 0, 0, W, 52.0f, Color{6, 8, 12, 160}, Color{6, 8, 12, 0});
-    dspec::draw_grad_v(r, 0, H - 104.0f, W, 104.0f, Color{6, 8, 12, 0}, Color{6, 8, 12, 218});
+    if (!dimmed_for_popup) {
+        dspec::draw_grad_v(r, 0, 0, W, 48.0f, Color{6, 8, 12, 110}, Color{6, 8, 12, 0});
+        dspec::draw_grad_v(r, 0, H - 104.0f, W, 104.0f, Color{6, 8, 12, 0}, Color{6, 8, 12, 212});
+    }
 
     // 2. Render TRUE 3D y=0 Spinning Turntable + Car-Aligned 3D AO + 3D Floor Reflection + Live 3D Car!
     if (cars && data.car_face) {
@@ -2126,28 +2417,47 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
         cars->draw(*data.car_face, rt.project(), page.name, at, dst, 1.0f);
     }
 
-    // 3. AC EVO Top Technical Header Bar with Signature Crimson Motorsport Accent Line (Touch-Safe!)
+    // When SettingPopup (Driving Options) is open on top, hide CarRoot's HUD chrome cleanly
+    // so only the live 3D car & dark paddock garage show behind the frosted modal!
+    if (dimmed_for_popup) {
+        ui.fill(0, 0, W, H, Color{5, 7, 12, 118});
+        return;
+    }
+
+    // 3. AC EVO Translucent Frosted-Glass Top Header Bar (matching preview Foto 1 & 3!)
     constexpr float kTopH = 34.0f;
-    ui.fill(0, 0, W, kTopH, Color{10, 13, 18, 228});
-    dspec::draw_grad_v(r, 0, 0, W, kTopH * 0.5f, Color{255, 255, 255, 10}, Color{255, 255, 255, 0});
-    ui.fill(0, kTopH, W, 1.3f, Color{220, 38, 48, 225});
+    dspec::draw_grad_v(r, 0, 0, W, kTopH, Color{10, 14, 22, 152}, Color{8, 11, 18, 116});
+    dspec::draw_grad_v(r, 0, 0, W, 11.0f, Color{255, 255, 255, 14}, Color{255, 255, 255, 0});
+    // Thin translucent glass edge across full width + smooth crimson accent glow across center-right
+    ui.fill(0, kTopH, W, 0.9f, Color{255, 255, 255, 34});
+    dspec::draw_grad_h(r, W * 0.14f, kTopH - 0.1f, W * 0.36f, 1.2f, Color{220, 38, 48, 0}, Color{226, 42, 52, 228});
+    dspec::draw_grad_h(r, W * 0.50f, kTopH - 0.1f, W * 0.44f, 1.2f, Color{226, 42, 52, 228}, Color{220, 38, 48, 22});
 
     const float hdr_l = touch ? sz.top_left : (S.x + 12.0f);
     const float hdr_r = touch ? sz.top_right : (S.right() - 12.0f);
 
-    // 3a. Left GT4 D-SPEC Mark + CAR SELECT // GARAGE / PADDOCK
+    // 3a. Left Authentic Slanted GT4 D-SPEC 7 Motorsport Badge + CAR SELECT // GARAGE / PADDOCK
     float cur_x = hdr_l;
     {
-        const float gt_w = dspec::font_width(gt3r::FontFace::Title, 15.5f, "GT");
-        dspec::font_draw(ui, gt3r::FontFace::Title, 15.5f, cur_x, 5.5f, "GT", Color{248, 250, 255, 255}, true);
-        dspec::font_draw(ui, gt3r::FontFace::Title, 15.5f, cur_x + gt_w, 5.5f, "4", Color{230, 42, 52, 255}, true);
-        dspec::font_draw(ui, gt3r::FontFace::Title, 6.2f, cur_x + 0.5f, 22.0f, "D-SPEC", Color{196, 206, 222, 225});
-        cur_x += gt_w + dspec::font_width(gt3r::FontFace::Title, 15.5f, "4") + 8.0f;
-        ui.fill(cur_x, 7.0f, 0.8f, 20.0f, Color{255, 255, 255, 42});
+        if (badge.tex) {
+            constexpr float bw = 52.0f, bh = 26.0f;
+            SDL_SetTextureColorMod(badge.tex, 255, 255, 255);
+            SDL_SetTextureAlphaMod(badge.tex, 255);
+            const SDL_FRect bdst{cur_x, 3.5f, bw, bh};
+            SDL_RenderTexture(r, badge.tex, nullptr, &bdst);
+            cur_x += bw + 7.0f;
+        } else {
+            const float gt_w = dspec::font_width(gt3r::FontFace::Title, 15.5f, "GT");
+            dspec::font_draw(ui, gt3r::FontFace::Title, 15.5f, cur_x, 5.5f, "GT", Color{248, 250, 255, 255}, true);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 15.5f, cur_x + gt_w, 5.5f, "4", Color{230, 42, 52, 255}, true);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 6.2f, cur_x + 0.5f, 22.0f, "D-SPEC 7", Color{196, 206, 222, 225});
+            cur_x += gt_w + dspec::font_width(gt3r::FontFace::Title, 15.5f, "4") + 8.0f;
+        }
+        ui.fill(cur_x, 7.0f, 0.8f, 20.0f, Color{255, 255, 255, 44});
         cur_x += 8.0f;
         dspec::font_draw(ui, gt3r::FontFace::Title, 6.8f, cur_x, 6.0f,
-                         dspec::tr("CAR SELECT // GARAGE", "PILIH MOBIL // GARASI"), Color{148, 160, 180, 215});
-        dspec::font_draw(ui, gt3r::FontFace::Title, 13.5f, cur_x, 14.5f, "PADDOCK", Color{246, 250, 255, 250});
+                         dspec::tr("CAR SELECT // GARAGE", "PILIH MOBIL // GARASI"), Color{154, 166, 186, 222});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 13.5f, cur_x, 14.5f, "PADDOCK", Color{246, 250, 255, 252});
         cur_x += std::max(dspec::font_width(gt3r::FontFace::Title, 6.8f, dspec::tr("CAR SELECT // GARAGE", "PILIH MOBIL // GARASI")),
                           dspec::font_width(gt3r::FontFace::Title, 13.5f, "PADDOCK")) + 14.0f;
     }
@@ -2190,7 +2500,7 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
             dspec::font_draw(ui, gt3r::FontFace::Title, 8.2f, tx, 21.5f, tab_names[static_cast<std::size_t>(i)],
                              act ? Color{250, 252, 255, 255} : Color{144, 156, 176, 210});
             if (act) {
-                ui.fill(tx - 1.0f, kTopH - 1.2f, tw + 2.0f, 2.8f, Color{236, 46, 56, 255});
+                ui.fill(tx - 1.0f, kTopH - 1.2f, tw + 2.0f, 2.6f, Color{236, 46, 56, 255});
             }
             const UiRect hit{tx - 4.0f, 18.0f, tw + 8.0f, 16.0f};
             car_tab_hits_.add(hit, i);
@@ -2256,6 +2566,16 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
         }
     }
 
+    // Resolve active paint count & real paint name (synced across live ColScroll AND SpecDb!)
+    const int live_paint_count = !data.colors.empty() ? int(data.colors.size()) : int(data.spec_paints.size());
+    const int active_paint_idx = data.in_color_mode
+                                     ? std::clamp(data.col_sel, 0, std::max(0, live_paint_count - 1))
+                                     : std::clamp(data.active_car_color, 0, std::max(0, live_paint_count - 1));
+    std::string resolved_paint_name = data.current_col_name;
+    if (resolved_paint_name.empty() && active_paint_idx >= 0 && active_paint_idx < int(data.spec_paints.size())) {
+        resolved_paint_name = data.spec_paints[static_cast<std::size_t>(active_paint_idx)].name;
+    }
+
     // 4. Safe Bottom & Side Geometry (clear of D-Pad, Face Buttons, and R1/START)
     constexpr float kFootH = 20.0f;
     const float left_safe = touch ? sz.lower_left : (S.x + 26.0f);
@@ -2263,7 +2583,7 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
     const float strip_h = 56.0f;
     const float strip_y = H - kFootH - strip_h - 10.0f;
 
-    // 5. Right Floating AC EVO Telemetry Sheet Card (Real SpecDB HP/Nm/KG/Drivetrain + Dyno Curves + Radar + Livery!)
+    // 5. Right Floating AC EVO Telemetry Sheet Card (Real SpecDB HP/Nm/KG/Drivetrain + Dyno Curves + Radar + Real Paint!)
     const float tel_w = touch ? 142.0f : 156.0f;
     const float tel_right = touch ? std::min(sz.upper_right, sz.lower_right) : (S.right() - 18.0f);
     const float tel_x = tel_right - tel_w;
@@ -2271,12 +2591,10 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
     const float tel_h = std::min(196.0f, strip_y - tel_y - 10.0f);
 
     if (tel_h >= 110.0f) {
-        draw_aa_fill(r, tel_x, tel_y, tel_w, tel_h, 5.5f, Color{13, 17, 24, 216});
-        dspec::draw_grad_v(r, tel_x + 1.0f, tel_y + 1.0f, tel_w - 2.0f, tel_h * 0.30f,
+        draw_aa_fill(r, tel_x, tel_y, tel_w, tel_h, 5.5f, Color{13, 17, 24, 212});
+        dspec::draw_grad_v(r, tel_x + 1.0f, tel_y + 1.0f, tel_w - 2.0f, tel_h * 0.28f,
                            Color{255, 255, 255, 10}, Color{255, 255, 255, 0});
         draw_aa_frame(r, tel_x, tel_y, tel_w, tel_h, 5.5f, false, Color{255, 255, 255, 48});
-        // Signature AC EVO top-right red accent bar
-        ui.fill(tel_x + tel_w - 26.0f, tel_y, 26.0f, 1.8f, Color{226, 44, 54, 240});
 
         const bool is_racing = (data.category_label.find("RAC") != std::string::npos || st.category_id == 1);
         const float pad = 9.0f;
@@ -2313,37 +2631,43 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
                 ry += step;
             }
         } else if (active_subtab == 1) {
-            // CUSTOMIZATION / PAINT & LIVERY PREVIEW TAB
+            // CUSTOMIZATION / PAINT & LIVERY PREVIEW TAB (100% Real SpecDb / Live Paint Chips!)
             dspec::font_draw(ui, gt3r::FontFace::Title, 9.5f, ix, tel_y + 9.0f,
                              dspec::tr("FACTORY PAINTS", "WARNA PABRIKAN"), Color{232, 48, 58, 245});
             dspec::font_right(ui, gt3r::FontFace::Title, 8.2f, ix + iw, tel_y + 9.5f,
-                              std::to_string(std::max<int>(1, int(data.colors.size()))) + " " + dspec::tr("COLORS", "WARNA"),
+                              std::to_string(std::max<int>(1, live_paint_count)) + " " + dspec::tr("COLORS", "WARNA"),
                               Color{186, 198, 218, 225});
             ui.fill(ix, tel_y + 22.0f, iw, 0.7f, Color{255, 255, 255, 28});
 
-            if (!data.colors.empty()) {
+            if (live_paint_count > 0) {
                 constexpr int kSwCols = 4;
                 const float sg = 5.0f;
                 const float sw = (iw - sg * float(kSwCols - 1)) / float(kSwCols);
                 const float sh = 18.0f;
-                const int max_show = std::min<int>(int(data.colors.size()), 16);
+                const int max_show = std::min<int>(live_paint_count, 16);
                 for (int i = 0; i < max_show; ++i) {
                     const int r_i = i / kSwCols;
                     const int c_i = i % kSwCols;
                     const float sy = tel_y + 30.0f + float(r_i) * (sh + sg);
                     if (sy + sh > tel_y + tel_h - 38.0f) break;
                     const UiRect sr{ix + float(c_i) * (sw + sg), sy, sw, sh};
-                    if (const LiveWidget* chip = find_first_type(*data.colors[static_cast<std::size_t>(i)], "ColorChipFace")) {
-                        draw_gt_color_chip(ui, *chip, sr);
-                    } else {
-                        ui.fill(sr.x, sr.y, sr.w, sr.h, Color{150, 160, 178, 235});
+                    if (!data.colors.empty() && i < int(data.colors.size())) {
+                        if (const LiveWidget* chip = find_first_type(*data.colors[static_cast<std::size_t>(i)], "ColorChipFace")) {
+                            draw_gt_color_chip(ui, *chip, sr);
+                        } else if (i < int(data.spec_paints.size())) {
+                            draw_chip_words(ui, data.spec_paints[static_cast<std::size_t>(i)].chip, sr);
+                        } else {
+                            ui.fill(sr.x, sr.y, sr.w, sr.h, Color{150, 160, 178, 235});
+                        }
+                    } else if (i < int(data.spec_paints.size())) {
+                        draw_chip_words(ui, data.spec_paints[static_cast<std::size_t>(i)].chip, sr);
                     }
-                    const bool cur = (i == data.col_sel);
-                    ui.frame(sr.x, sr.y, sr.w, sr.h, cur ? Color{255, 255, 255, 250} : Color{255, 255, 255, 62});
+                    const bool cur = (i == active_paint_idx);
+                    ui.frame(sr.x, sr.y, sr.w, sr.h, cur ? Color{255, 255, 255, 252} : Color{255, 255, 255, 62});
                 }
             } else {
                 dspec::font_draw(ui, gt3r::FontFace::Body, 8.2f, ix, tel_y + 34.0f,
-                                 dspec::tr("Press X to select paint", "Tekan X untuk pilih warna"), Color{206, 214, 230, 226});
+                                 dspec::tr("Factory Default Paint", "Warna Standar Pabrik"), Color{206, 214, 230, 226});
             }
         } else {
             // SPECIFICATIONS TAB (Exact AC EVO Paddock layout matching Foto 1!)
@@ -2391,30 +2715,39 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
             draw_perf_radar_and_sliders(r, ui, UiRect{ix, ry + 1.0f, iw, std::max(22.0f, row_h + 4.0f)}, st, is_racing);
         }
 
-        // Bottom of Telemetry Card: Livery / Paint Swatch Bar + Livery Label (matching Foto 1!)
+        // Bottom of Telemetry Card: Genuine Active Paint Swatch Bar (100% synced to live ColScroll & SpecDb!)
         const float liv_y = tel_y + tel_h - 32.0f;
         ui.fill(ix, liv_y, iw, 0.6f, Color{255, 255, 255, 26});
         const UiRect bar_r{ix, liv_y + 5.5f, iw, 9.0f};
         bool drew_chip = false;
-        if (!data.colors.empty() && data.col_sel >= 0 && data.col_sel < int(data.colors.size())) {
-            const auto& active_col = data.colors[static_cast<std::size_t>(data.col_sel)];
+        if (!data.colors.empty() && active_paint_idx >= 0 && active_paint_idx < int(data.colors.size())) {
+            const auto& active_col = data.colors[static_cast<std::size_t>(active_paint_idx)];
             if (const LiveWidget* chip = find_first_type(*active_col, "ColorChipFace")) {
                 draw_gt_color_chip(ui, *chip, bar_r);
                 drew_chip = true;
             }
         }
+        if (!drew_chip && active_paint_idx >= 0 && active_paint_idx < int(data.spec_paints.size())) {
+            draw_chip_words(ui, data.spec_paints[static_cast<std::size_t>(active_paint_idx)].chip, bar_r);
+            drew_chip = true;
+        }
         if (!drew_chip) {
-            // Sleek motorsport tri-stripe fallback bar (red / white / carbon)
-            const float w3 = bar_r.w / 3.0f;
-            ui.fill(bar_r.x, bar_r.y, w3, bar_r.h, is_racing ? Color{218, 38, 48, 240} : Color{42, 134, 214, 235});
-            ui.fill(bar_r.x + w3, bar_r.y, w3, bar_r.h, Color{240, 244, 250, 242});
-            ui.fill(bar_r.x + w3 * 2.0f, bar_r.y, bar_r.w - w3 * 2.0f, bar_r.h, Color{34, 40, 52, 235});
+            // Neutral metallic titanium bar if SpecDb has no color record (never fake red/white stripes)
+            dspec::draw_grad_h(r, bar_r.x, bar_r.y, bar_r.w, bar_r.h, Color{118, 126, 140, 235}, Color{156, 166, 180, 235});
         }
         ui.frame(bar_r.x, bar_r.y, bar_r.w, bar_r.h, Color{255, 255, 255, 58});
 
-        std::string liv_lbl = !data.current_col_name.empty()
-                                  ? ("LIVERY: " + to_upper_v5(data.current_col_name))
-                                  : dspec::tr("LIVERY: PRESS X TO SELECT", "WARNA: TEKAN X PILIH");
+        std::string liv_lbl;
+        if (!resolved_paint_name.empty()) {
+            liv_lbl = std::string(dspec::tr("LIVERY: ", "WARNA: ")) + to_upper_v5(resolved_paint_name);
+        } else if (live_paint_count <= 1) {
+            liv_lbl = dspec::tr("LIVERY: FACTORY DEFAULT", "WARNA: STANDAR PABRIK");
+        } else if (data.in_color_mode) {
+            liv_lbl = std::string(dspec::tr("PAINT ", "WARNA ")) + std::to_string(active_paint_idx + 1) + " / " + std::to_string(live_paint_count);
+        } else {
+            liv_lbl = std::string(dspec::tr("PAINTS: ", "WARNA: ")) + std::to_string(live_paint_count) +
+                      dspec::tr(" (PRESS X)", " (TEKAN X)");
+        }
         dspec::font_draw(ui, gt3r::FontFace::Title, 7.2f, ix, bar_r.bottom() + 4.5f,
                          dspec::font_clip(gt3r::FontFace::Title, 7.2f, liv_lbl, iw), Color{186, 198, 218, 226});
     }
@@ -2427,14 +2760,17 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
         const float bar_w = std::min(strip_avail_w, 440.0f);
         const float bx = left_safe + (strip_avail_w - bar_w) * 0.5f;
         const float by = H - kFootH - bar_h - 10.0f;
-        draw_aa_fill(r, bx, by, bar_w, bar_h, 5.5f, Color{12, 16, 24, 228});
+        draw_aa_fill(r, bx, by, bar_w, bar_h, 5.5f, Color{12, 16, 24, 224});
         draw_aa_frame(r, bx, by, bar_w, bar_h, 5.5f, false, Color{255, 255, 255, 58});
-        ui.fill(bx, by, 32.0f, 1.8f, Color{226, 44, 54, 245});
 
         dspec::font_draw(ui, gt3r::FontFace::Title, 9.2f, bx + 12.0f, by + 6.5f,
                          dspec::tr("SELECT PAINT / LIVERY", "PILIH WARNA / LIVERY"), Color{234, 52, 62, 245});
+        const std::string picker_name = !resolved_paint_name.empty()
+                                            ? to_upper_v5(resolved_paint_name)
+                                            : (live_paint_count <= 1 ? std::string(dspec::tr("FACTORY DEFAULT", "STANDAR PABRIK"))
+                                                                     : (std::to_string(active_paint_idx + 1) + " / " + std::to_string(live_paint_count)));
         dspec::font_right(ui, gt3r::FontFace::Title, 9.2f, bx + bar_w - 12.0f, by + 6.5f,
-                          dspec::font_clip(gt3r::FontFace::Title, 9.2f, to_upper_v5(data.current_col_name), bar_w * 0.55f),
+                          dspec::font_clip(gt3r::FontFace::Title, 9.2f, picker_name, bar_w * 0.55f),
                           Color{248, 250, 255, 255});
 
         const int nc = int(data.colors.size());
@@ -2450,6 +2786,8 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
             const UiRect sw_r{sx, sy - (is_sel ? 2.0f : 0.0f), sw, sh + (is_sel ? 4.0f : 0.0f)};
             if (const LiveWidget* chip = find_first_type(*data.colors[static_cast<std::size_t>(idx)], "ColorChipFace")) {
                 draw_gt_color_chip(ui, *chip, sw_r);
+            } else if (idx < int(data.spec_paints.size())) {
+                draw_chip_words(ui, data.spec_paints[static_cast<std::size_t>(idx)].chip, sw_r);
             } else {
                 ui.fill(sw_r.x, sw_r.y, sw_r.w, sw_r.h, Color{160, 168, 180, 255});
             }
@@ -2525,9 +2863,9 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
     }
 
     // 7. Bottom Footer Bar with Colored PlayStation Icons (matching Foto 1!)
-    if (!dimmed_for_popup) {
+    {
         const float foot_y = H - kFootH;
-        ui.fill(0, foot_y, W, kFootH, Color{9, 11, 16, 232});
+        ui.fill(0, foot_y, W, kFootH, Color{9, 11, 16, 212});
         ui.fill(0, foot_y, W, 0.8f, Color{255, 255, 255, 34});
 
         const std::string lbl_ok = data.in_color_mode ? dspec::tr("CONFIRM PAINT", "PILIH WARNA") : dspec::tr("CONFIRM", "PILIH MOBIL");
@@ -2569,18 +2907,26 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
             draw_brand_icon(r, icons.tex, 4, 2, SDL_FRect{rx, py_ico, p_ico, p_ico}, 255);
             dspec::font_draw(ui, gt3r::FontFace::Title, 8.8f, rx + p_ico + 4.0f, py_txt, lbl_tab, Color{216, 224, 238, 235});
         }
-    } else {
-        // Dim showroom softly behind centered Driving Options modal
-        ui.fill(0, 0, W, H, Color{4, 6, 10, 156});
     }
 }
 
 // ============================================================================
-// 3. SettingPopup (Driving Options) — Opsi A: Centered GT7 Dark Glass Modal
+// 3. SettingPopup (Driving Options) — Opsi A: Centered GT7 Frosted Glass Modal
 // ============================================================================
 DspecMenuUi::Action DspecMenuUi::update_setting_popup(App& app, Runtime& rt, LiveWidget& page, const MenuInput& m, bool keys_on) {
     const bool ready = keys_on && scripts_ready_v5(rt);
     const auto rows = collect_popup_rows(rt, page);
+
+    auto find_focused_row = [&](const LiveWidget* f) -> int {
+        if (!f) return -1;
+        for (size_t i = 0; i < rows.size(); ++i) {
+            for (const LiveWidget* up = f; up; up = up->parent_widget()) {
+                if (up == rows[i].widget.get()) return int(i);
+                if (up == &page) break;
+            }
+        }
+        return -1;
+    };
 
     for (const PointerInput::Action& a : app.pointer()) {
         if (!ready) continue;
@@ -2593,34 +2939,51 @@ DspecMenuUi::Action DspecMenuUi::update_setting_popup(App& app, Runtime& rt, Liv
                 for (const auto& row : rows) {
                     if (row.is_ok) {
                         rt.set_focus(page, row.widget);
-                        rt.key(menu::Key::Accept);
+                        begin_fade_nav(rt, int(menu::Key::Accept));
                         return Action::None;
                     }
                 }
-                rt.key(menu::Key::Accept);
+                begin_fade_nav(rt, int(menu::Key::Accept));
                 return Action::None;
             }
             if (const gt3r::HitArea* lh = popup_left_hits_.at(a.x, a.y)) {
                 if (lh->id >= 0 && lh->id < int(rows.size())) {
-                    rt.set_focus(page, rows[static_cast<std::size_t>(lh->id)].widget);
-                    rt.key(menu::Key::Left);
+                    const auto& row = rows[static_cast<std::size_t>(lh->id)];
+                    if (!row.is_ok && row.widget) {
+                        const bool is_slider = row.widget->is("SliderBar") || row.widget->is("ScaleBar");
+                        cycle_popup_widget(rt, page, *row.widget, -1, !is_slider);
+                    }
                     return Action::None;
                 }
             }
             if (const gt3r::HitArea* rh = popup_right_hits_.at(a.x, a.y)) {
                 if (rh->id >= 0 && rh->id < int(rows.size())) {
-                    rt.set_focus(page, rows[static_cast<std::size_t>(rh->id)].widget);
-                    rt.key(menu::Key::Right);
+                    const auto& row = rows[static_cast<std::size_t>(rh->id)];
+                    if (!row.is_ok && row.widget) {
+                        const bool is_slider = row.widget->is("SliderBar") || row.widget->is("ScaleBar");
+                        cycle_popup_widget(rt, page, *row.widget, +1, !is_slider);
+                    }
                     return Action::None;
                 }
             }
             if (const gt3r::HitArea* rowh = popup_row_hits_.at(a.x, a.y)) {
                 if (rowh->id >= 0 && rowh->id < int(rows.size())) {
                     const auto& row = rows[static_cast<std::size_t>(rowh->id)];
-                    const bool was = (rt.focused() == row.widget.get());
-                    rt.set_focus(page, row.widget);
-                    if (was || row.is_ok) rt.key(row.is_ok ? menu::Key::Accept : menu::Key::Right);
-                    else rt.navigate_sound(page);
+                    const int cur_i = find_focused_row(rt.focused());
+                    const bool was = (cur_i == rowh->id);
+                    if (row.is_ok) {
+                        rt.set_focus(page, row.widget);
+                        begin_fade_nav(rt, int(menu::Key::Accept));
+                    } else if (row.widget) {
+                        // Tapping an already-focused row OR tapping the right selector half cycles right away!
+                        const bool on_val_half = (a.x >= rowh->r.x + rowh->r.w * 0.50f);
+                        if (was || on_val_half) {
+                            cycle_popup_widget(rt, page, *row.widget, +1, true);
+                        } else {
+                            rt.set_focus(page, row.widget);
+                            rt.navigate_sound(page);
+                        }
+                    }
                     return Action::None;
                 }
             }
@@ -2634,37 +2997,49 @@ DspecMenuUi::Action DspecMenuUi::update_setting_popup(App& app, Runtime& rt, Liv
     const int dv = m.vertical();
     const int dh = m.horizontal();
 
-    // Check if an OptionMenu dropdown inside SettingPopup is open; forward keys directly if so
-    const LiveWidget* foc = rt.focused();
-    const bool open_opt = foc && foc->is("OptionMenu") && foc->data.number("is_popuped") != 0;
-    if (open_opt) {
-        if (dv < 0) rt.key(menu::Key::Up);
-        else if (dv > 0) rt.key(menu::Key::Down);
-        if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) rt.key(menu::Key::Accept);
-        else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) rt.key(menu::Key::Cancel);
-        return Action::None;
+    int cur = find_focused_row(rt.focused());
+    if (cur < 0 && !rows.empty()) {
+        cur = 0;
+        rt.set_focus(page, rows[0].widget);
     }
 
     if (dv != 0 && !rows.empty()) {
-        int cur = 0;
-        for (size_t i = 0; i < rows.size(); ++i)
-            if (foc == rows[i].widget.get()) cur = int(i);
         const int next = std::clamp(cur + dv, 0, int(rows.size()) - 1);
         if (next != cur) {
             rt.set_focus(page, rows[static_cast<std::size_t>(next)].widget);
             rt.navigate_sound(page);
+            cur = next;
         }
     }
-    if (dh < 0) rt.key(menu::Key::Left);
-    else if (dh > 0) rt.key(menu::Key::Right);
+
+    if (dh != 0 && cur >= 0 && cur < int(rows.size())) {
+        const auto& row = rows[static_cast<std::size_t>(cur)];
+        if (!row.is_ok && row.widget) {
+            const bool is_slider = row.widget->is("SliderBar") || row.widget->is("ScaleBar");
+            cycle_popup_widget(rt, page, *row.widget, dh, !is_slider);
+        }
+    }
 
     if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) {
-        // If focused on an OptionMenu row, cycle forward cleanly; if on OK, start race!
-        bool is_ok = false;
-        for (const auto& row : rows)
-            if (foc == row.widget.get() && row.is_ok) is_ok = true;
-        if (is_ok) begin_fade_nav(rt, int(menu::Key::Accept));
-        else rt.key(menu::Key::Right);
+        if (cur >= 0 && cur < int(rows.size())) {
+            const auto& row = rows[static_cast<std::size_t>(cur)];
+            if (row.is_ok) {
+                rt.set_focus(page, row.widget);
+                begin_fade_nav(rt, int(menu::Key::Accept));
+            } else if (m.pressed(PadButton::Start)) {
+                // Pressing Start jumps straight to OK & starts race
+                for (const auto& r0 : rows) {
+                    if (r0.is_ok) {
+                        rt.set_focus(page, r0.widget);
+                        break;
+                    }
+                }
+                begin_fade_nav(rt, int(menu::Key::Accept));
+            } else if (row.widget) {
+                // Pressing Cross on an option row cycles cleanly through its values (wrapping at end)
+                cycle_popup_widget(rt, page, *row.widget, +1, true);
+            }
+        }
     } else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square) || m.pressed(PadButton::Circle)) {
         rt.key(menu::Key::Cancel);
     }
@@ -2679,8 +3054,11 @@ void DspecMenuUi::render_setting_popup(App& app, Runtime& rt, LiveWidget& page, 
     popup_cancel_btn_ = {};
     SDL_Renderer* r = ui.renderer();
     const float W = ui.width(), H = ui.height();
+    const bool touch = app.touch_ui();
+    const dspec::TouchSafeZone sz = dspec::compute_safe_zone(app, ui);
+    const Tex& icons = load_tex(brand_icons_, dspec_art::kBrandCentralIconsPng, dspec_art::kBrandCentralIconsPng_size);
 
-    // 1. Render dimmed live CarRoot behind modal if present on page stack!
+    // 1. Render clean live 3D CarRoot + paddock garage behind modal (CarRoot HUD chrome hidden!)
     bool drew_bg = false;
     for (const auto& p : rt.open_pages()) {
         if (p && p->name == "CarRoot") {
@@ -2695,6 +3073,20 @@ void DspecMenuUi::render_setting_popup(App& app, Runtime& rt, LiveWidget& page, 
 
     const auto rows = collect_popup_rows(rt, page);
     const LiveWidget* foc = rt.focused();
+    int foc_idx = -1;
+    if (foc) {
+        for (size_t i = 0; i < rows.size(); ++i) {
+            for (const LiveWidget* up = foc; up; up = up->parent_widget()) {
+                if (up == rows[i].widget.get()) {
+                    foc_idx = int(i);
+                    break;
+                }
+                if (up == &page) break;
+            }
+            if (foc_idx >= 0) break;
+        }
+    }
+    if (foc_idx < 0 && !rows.empty()) foc_idx = 0;
 
     std::vector<int> opt_indices;
     int ok_idx = -1;
@@ -2703,61 +3095,107 @@ void DspecMenuUi::render_setting_popup(App& app, Runtime& rt, LiveWidget& page, 
         else opt_indices.push_back(int(i));
     }
 
-    // 2. Centered GT7 Dark Glass Modal Card
-    const float modal_w = std::min(324.0f, W - 80.0f);
-    const float row_h = 25.0f;
-    const float row_gap = 5.5f;
-    const float modal_h = 56.0f + float(opt_indices.size()) * (row_h + row_gap) + 52.0f;
+    // 2. Centered Translucent Frosted Dark-Glass Modal Card (safe from touch D-Pad & Face Buttons!)
+    const float safe_w = touch ? std::max(260.0f, sz.lower_right - sz.lower_left + 44.0f) : (W - 96.0f);
+    const float modal_w = std::min(316.0f, safe_w);
+    const int n_opts = int(opt_indices.size());
+    const float row_h = (n_opts > 5) ? 23.0f : 26.0f;
+    const float row_gap = (n_opts > 5) ? 4.5f : 6.0f;
+    const float hdr_h = 54.0f;
+    const float foot_h = 62.0f;
+    const float modal_h = hdr_h + float(n_opts) * (row_h + row_gap) + foot_h;
     const float mx = (W - modal_w) * 0.5f;
-    const float my = (H - modal_h) * 0.5f;
+    const float my = std::max(14.0f, (H - modal_h) * 0.5f);
 
-    // Soft outer drop shadow + frosted obsidian card
-    draw_aa_fill(r, mx + 3.0f, my + 6.0f, modal_w, modal_h, 8.0f, Color{0, 0, 0, 150});
-    draw_aa_fill(r, mx, my, modal_w, modal_h, 8.0f, Color{14, 18, 26, 240});
-    draw_aa_frame(r, mx, my, modal_w, modal_h, 8.0f, false, Color{255, 255, 255, 72});
+    // Multi-layer soft elevation shadow + frosted obsidian translucent card + subtle top glass highlight
+    draw_aa_fill(r, mx + 2.0f, my + 8.0f, modal_w, modal_h, 9.5f, Color{0, 0, 0, 128});
+    draw_aa_fill(r, mx, my, modal_w, modal_h, 8.5f, Color{18, 22, 31, 212});
+    dspec::draw_grad_v(r, mx + 1.0f, my + 1.0f, modal_w - 2.0f, modal_h * 0.34f,
+                       Color{255, 255, 255, 16}, Color{255, 255, 255, 0});
+    draw_aa_frame(r, mx, my, modal_w, modal_h, 8.5f, false, Color{255, 255, 255, 64});
 
-    // Header: OPSI MENGEMUDI + car subtitle
-    draw_shadow_big_v5(ui, mx + (modal_w - Ui::text_width(dspec::tr("DRIVING OPTIONS", "OPSI MENGEMUDI")) * 1.5f) * 0.5f,
-                       my + 13.0f, dspec::tr("DRIVING OPTIONS", "OPSI MENGEMUDI"), 1, Color{252, 254, 255, 255});
-    const std::string sub = rt.vm().lookup("ArcadeProject::CarRoot::current_car").as_string();
-    std::string car_disp = maker_display_name(sub);
-    if (db::SpecDb* db = app.db(); db && !sub.empty()) {
+    // Header: Centered HiDPI Barlow "OPSI MENGEMUDI" + Car Full Name + Official Maker Emblem
+    const std::string title_txt = dspec::tr("DRIVING OPTIONS", "OPSI MENGEMUDI");
+    dspec::font_center_in(ui, gt3r::FontFace::Title, 16.5f, mx, modal_w, my + 12.0f, title_txt, Color{250, 252, 255, 255});
+
+    const std::string car_code = rt.vm().lookup("ArcadeProject::CarRoot::current_car").as_string();
+    const std::string maker_key = rt.vm().lookup("ArcadeProject::CarRoot::current_maker").as_string();
+    std::string car_disp = maker_display_name(car_code);
+    if (db::SpecDb* db = app.db(); db && !car_code.empty()) {
         for (const db::CarEntry& ce : db->cars()) {
-            if (ce.label == sub && !ce.name.empty()) {
+            if (ce.label == car_code && !ce.name.empty()) {
                 car_disp = ce.name;
                 break;
             }
         }
     }
-    if (!car_disp.empty()) {
-        ui.text_center_in(mx + 12.0f, modal_w - 24.0f, my + 27.0f, Ui::clip(car_disp, modal_w - 28.0f), Color{162, 174, 194, 224});
+    std::string maker_logo;
+    bool maker_logo_disk = false;
+    if (!maker_key.empty()) {
+        if (const auto it = maker_logo_cache_.find(to_lower_v5(maker_key)); it != maker_logo_cache_.end()) {
+            maker_logo = it->second.first;
+            maker_logo_disk = it->second.second;
+        }
+        if (maker_logo.empty()) maker_logo = find_maker_logo_vfs(app, maker_key);
     }
-    ui.fill(mx + 16.0f, my + 41.0f, modal_w - 32.0f, 0.8f, Color{255, 255, 255, 34});
+    if (!car_disp.empty()) {
+        const float badge_w = !maker_logo.empty() ? 18.0f : 0.0f;
+        const float badge_gap = !maker_logo.empty() ? 5.0f : 0.0f;
+        const std::string clipped_car = dspec::font_clip(gt3r::FontFace::Body, 9.5f, car_disp, modal_w - 40.0f - badge_w - badge_gap);
+        const float tw = dspec::font_width(gt3r::FontFace::Body, 9.5f, clipped_car);
+        const float sx = mx + (modal_w - (tw + badge_gap + badge_w)) * 0.5f;
+        dspec::font_draw(ui, gt3r::FontFace::Body, 9.5f, sx, my + 32.5f, clipped_car, Color{196, 206, 224, 232});
+        if (!maker_logo.empty()) {
+            draw_widget_image(app, rt, page, maker_logo, maker_logo_disk,
+                              SDL_FRect{sx + tw + badge_gap, my + 31.5f, badge_w, 12.0f}, false, 240);
+        }
+    }
+    ui.fill(mx + 18.0f, my + 48.0f, modal_w - 36.0f, 0.7f, Color{255, 255, 255, 32});
 
-    // 3. Option Rows with bright white-silver active pill & < value > arrows
-    float ry = my + 48.0f;
+    // 3. Option Rows: Crisp Vector Icon + HiDPI Label + < VALUE > Selector Pills
+    float ry = my + hdr_h;
+    const float pad_x = 18.0f;
     for (int oi : opt_indices) {
         const auto& row = rows[static_cast<std::size_t>(oi)];
-        const bool is_sel = (foc == row.widget.get());
-        const UiRect rr{mx + 16.0f, ry, modal_w - 32.0f, row_h};
+        const bool is_sel = (foc_idx == oi);
+        const UiRect rr{mx + pad_x, ry, modal_w - pad_x * 2.0f, row_h};
         if (is_sel) {
-            draw_aa_fill(r, rr.x, rr.y, rr.w, rr.h, 5.0f, Color{244, 247, 252, 252});
+            draw_aa_frame(r, rr.x - 1.5f, rr.y - 1.5f, rr.w + 3.0f, rr.h + 3.0f, 6.5f, true, Color{255, 255, 255, 64});
+            draw_aa_fill(r, rr.x, rr.y, rr.w, rr.h, 5.5f, Color{242, 246, 252, 250});
         } else {
-            draw_aa_fill(r, rr.x, rr.y, rr.w, rr.h, 5.0f, Color{24, 29, 40, 196});
-            draw_aa_frame(r, rr.x, rr.y, rr.w, rr.h, 5.0f, false, Color{255, 255, 255, 34});
+            draw_aa_fill(r, rr.x, rr.y, rr.w, rr.h, 5.5f, Color{255, 255, 255, 16});
+            draw_aa_frame(r, rr.x, rr.y, rr.w, rr.h, 5.5f, false, Color{255, 255, 255, 36});
         }
 
-        const Color fg = is_sel ? Color{12, 16, 24, 255} : Color{226, 232, 244, 238};
-        const Color val_fg = is_sel ? Color{12, 16, 24, 255} : Color{244, 248, 255, 250};
-        ui.text(rr.x + 11.0f, rr.y + 8.5f, Ui::clip(to_upper_v5(row.label), rr.w * 0.46f), fg);
+        const Color fg = is_sel ? Color{14, 18, 26, 255} : Color{226, 234, 246, 238};
+        const Color val_fg = is_sel ? Color{12, 16, 24, 255} : Color{246, 250, 255, 252};
+        const Color chev_fg = is_sel ? Color{22, 28, 38, 235} : Color{186, 198, 218, 210};
 
-        // Right selector zone: < value >
-        const UiRect left_hit{rr.right() - 122.0f, rr.y, 24.0f, rr.h};
-        const UiRect right_hit{rr.right() - 24.0f, rr.y, 24.0f, rr.h};
-        draw_chevron_l(r, left_hit.x + 12.0f, rr.y + rr.h * 0.5f, 3.2f, fg);
-        draw_chevron_r(r, right_hit.x + 12.0f, rr.y + rr.h * 0.5f, 3.2f, fg);
-        ui.text_center_in(left_hit.right(), right_hit.x - left_hit.right(), rr.y + 8.5f,
-                          Ui::clip(to_upper_v5(row.value), right_hit.x - left_hit.right() - 4.0f), val_fg);
+        // Crisp tinted 4x-supersampled option icon
+        const float ico_sz = 13.0f;
+        const float ico_x = rr.x + 9.5f;
+        const float ico_y = rr.y + (rr.h - ico_sz) * 0.5f;
+        draw_brand_icon_tinted(r, icons.tex, popup_icon_atlas_col(row.icon), 2, SDL_FRect{ico_x, ico_y, ico_sz, ico_sz}, fg);
+
+        // HiDPI Barlow row label
+        const float lbl_y = rr.y + (rr.h - dspec::font_cap(gt3r::FontFace::Title, 10.2f)) * 0.5f;
+        const float val_zone_w = std::min(132.0f, rr.w * 0.46f);
+        const float lbl_max_w = std::max(50.0f, rr.w - val_zone_w - 30.0f);
+        dspec::font_draw(ui, gt3r::FontFace::Title, 10.2f, ico_x + ico_sz + 7.5f, lbl_y,
+                         dspec::font_clip(gt3r::FontFace::Title, 10.2f, to_upper_v5(row.label), lbl_max_w), fg);
+
+        // Right selector zone: <  VALUE  >
+        const float arrow_w = 22.0f;
+        const UiRect left_hit{rr.right() - val_zone_w, rr.y, arrow_w, rr.h};
+        const UiRect right_hit{rr.right() - arrow_w, rr.y, arrow_w, rr.h};
+        draw_chevron_l(r, left_hit.x + arrow_w * 0.5f, rr.y + rr.h * 0.5f, 3.4f, chev_fg);
+        draw_chevron_r(r, right_hit.x + arrow_w * 0.5f, rr.y + rr.h * 0.5f, 3.4f, chev_fg);
+
+        const float val_x = left_hit.right();
+        const float val_w = std::max(20.0f, right_hit.x - val_x);
+        const float val_y = rr.y + (rr.h - dspec::font_cap(gt3r::FontFace::Title, 10.4f)) * 0.5f;
+        dspec::font_center_in(ui, gt3r::FontFace::Title, 10.4f, val_x, val_w, val_y,
+                              dspec::font_clip(gt3r::FontFace::Title, 10.4f, row.value, val_w - 2.0f), val_fg);
 
         popup_left_hits_.add(left_hit, oi);
         popup_right_hits_.add(right_hit, oi);
@@ -2766,23 +3204,41 @@ void DspecMenuUi::render_setting_popup(App& app, Runtime& rt, LiveWidget& page, 
         ry += row_h + row_gap;
     }
 
-    // 4. Primary Solid White CTA Button: MULAI BALAPAN / OK
-    const bool ok_sel = (ok_idx >= 0 && foc == rows[static_cast<std::size_t>(ok_idx)].widget.get());
-    popup_ok_btn_ = {mx + 16.0f, ry + 6.0f, modal_w - 32.0f, 26.0f};
+    // 4. Primary Solid White CTA Button: ▶ MULAI BALAPAN / OK
+    const bool ok_sel = (ok_idx >= 0 && foc_idx == ok_idx);
+    popup_ok_btn_ = {mx + pad_x, ry + 7.0f, modal_w - pad_x * 2.0f, 27.0f};
     if (ok_sel) {
+        draw_aa_frame(r, popup_ok_btn_.x - 2.0f, popup_ok_btn_.y - 2.0f, popup_ok_btn_.w + 4.0f, popup_ok_btn_.h + 4.0f,
+                      7.0f, true, Color{255, 255, 255, 118});
         draw_aa_fill(r, popup_ok_btn_.x, popup_ok_btn_.y, popup_ok_btn_.w, popup_ok_btn_.h, 5.5f, Color{252, 254, 255, 255});
-        draw_aa_frame(r, popup_ok_btn_.x - 1.0f, popup_ok_btn_.y - 1.0f, popup_ok_btn_.w + 2.0f, popup_ok_btn_.h + 2.0f, 6.0f, true, Color{255, 255, 255, 255});
     } else {
-        draw_aa_fill(r, popup_ok_btn_.x, popup_ok_btn_.y, popup_ok_btn_.w, popup_ok_btn_.h, 5.5f, Color{234, 240, 248, 224});
+        draw_aa_fill(r, popup_ok_btn_.x, popup_ok_btn_.y, popup_ok_btn_.w, popup_ok_btn_.h, 5.5f, Color{240, 244, 250, 238});
     }
-    ui.text_center_in(popup_ok_btn_.x, popup_ok_btn_.w, popup_ok_btn_.y + 9.0f,
-                      dspec::tr("START RACE  /  OK", "MULAI BALAPAN  /  OK"), Color{10, 14, 22, 255});
+    const std::string ok_lbl = dspec::tr("START RACE / OK", "MULAI BALAPAN / OK");
+    const float play_sz = 10.5f;
+    const float ok_tw = dspec::font_width(gt3r::FontFace::Title, 11.0f, ok_lbl);
+    const float ok_tot = play_sz + 6.0f + ok_tw;
+    const float ok_x0 = popup_ok_btn_.x + (popup_ok_btn_.w - ok_tot) * 0.5f;
+    draw_brand_icon_tinted(r, icons.tex, 11, 2,
+                           SDL_FRect{ok_x0, popup_ok_btn_.y + (popup_ok_btn_.h - play_sz) * 0.5f, play_sz, play_sz},
+                           Color{12, 16, 24, 255});
+    dspec::font_draw(ui, gt3r::FontFace::Title, 11.0f, ok_x0 + play_sz + 6.0f,
+                     popup_ok_btn_.y + (popup_ok_btn_.h - dspec::font_cap(gt3r::FontFace::Title, 11.0f)) * 0.5f,
+                     ok_lbl, Color{12, 16, 24, 255});
     ui.touch_first(popup_ok_btn_);
 
-    // Subtle Cancel hint directly beneath OK
-    popup_cancel_btn_ = {mx + modal_w * 0.25f, popup_ok_btn_.bottom() + 4.0f, modal_w * 0.5f, 14.0f};
-    ui.text_center_in(popup_cancel_btn_.x, popup_cancel_btn_.w, popup_cancel_btn_.y + 3.0f,
-                      dspec::tr("{Triangle} CANCEL / BACK", "{Triangle} BATAL / KEMBALI"), Color{162, 174, 194, 215});
+    // 5. Subtle Cancel Hint with Colored Green Triangle Icon directly beneath OK
+    const std::string can_lbl = dspec::tr("CANCEL / BACK", "BATAL / KEMBALI");
+    const float can_ico = 10.5f;
+    const float can_tw = dspec::font_width(gt3r::FontFace::Title, 8.6f, can_lbl);
+    const float can_tot = can_ico + 5.0f + can_tw;
+    const float can_y = popup_ok_btn_.bottom() + 6.0f;
+    const float can_x0 = mx + (modal_w - can_tot) * 0.5f;
+    popup_cancel_btn_ = {can_x0 - 12.0f, can_y - 2.0f, can_tot + 24.0f, 16.0f};
+    draw_brand_icon(r, icons.tex, 2, 2, SDL_FRect{can_x0, can_y + 1.0f, can_ico, can_ico}, 240);
+    dspec::font_draw(ui, gt3r::FontFace::Title, 8.6f, can_x0 + can_ico + 5.0f,
+                     can_y + (12.0f - dspec::font_cap(gt3r::FontFace::Title, 8.6f)) * 0.5f,
+                     can_lbl, Color{176, 188, 208, 224});
     ui.touch_first(popup_cancel_btn_);
 }
 

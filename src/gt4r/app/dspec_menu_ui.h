@@ -223,6 +223,7 @@ private:
     Tex world_map_bg_{};
     Tex brand_icons_{};
     Tex paddock_bg_{};
+    Tex gt4_dspec_badge_{};
 
     // Pre-baked 128x128 analytical SDF rounded-rect textures for silky anti-aliased curves
     SDL_Texture* aa_fill_tex_ = nullptr;
