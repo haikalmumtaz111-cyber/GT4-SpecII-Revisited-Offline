@@ -77,6 +77,7 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 
 | Commit | Ringkasan Perubahan |
 |---|---|
+| `05395ff` | **Logo UI Baru `GTD APEX \| SPEC II` + `QuickRaceScreen` (Balap Cepat) Opsi C Polyphony Race Briefing (🧪 Siap verifikasi HP):** ganti badge UI 4× SS (`packaging/dspec_ui/gt4_dspec_settings_badge.png`) ke emblem monogram apex/chicane geometris Corsa + garis miring merah tipis + wordmark **`GTD APEX`** (chevron `A`) + `SPEC II`, tambah `dspec::draw_settings_badge_right`, dan rombak penuh `screen_quick_race.cpp` ke full-widescreen 22:9 (`follows_aspect`) Anti-AI-Slop: top 38% banner foto sirkuit full-bleed live + peta vektor GTCM melayang bersih tanpa kotak + `< Kembali \| BALAP CEPAT` + judul sirkuit & metadata real; lower 62% pita kaca gelap terpadu dengan daftar smooth-scroll tipografis berbar *off-white* solid (grid foto sirkuit tanpa badge pelangi di `Page::Courses`), kolom briefing mobil & AI kanan (spek monokrom + tombol primer lebar `MULAI BALAP`), serta footer berlogo `GTD APEX`. |
 | `a3c8896` | **`HubScreen` (Beranda GT4 D-Spec 7) Opsi B GT7 Editorial Left-Rail — Anti-AI-Slop Museum Minimalism (✅ Terverifikasi di HP Android):** rombak penuh `screen_hub.cpp` + helper `dspec::draw_editorial_hero_backdrop` di `dspec_ui.h/.cpp` mengikuti standar Anti-AI-Slop: 70% kanan layar 100% sinema murni Cadillac V-Series.R Hypercar (framing bergeser halus agar sayap belakang bebas dari panel kiri + kelanjutan motion-blur mulus tanpa sambungan, nol kotak/chip kanan, hanya `ID \| 19:26` tenang di kanan atas & prompt `{Arrows} pilih  {Cross} buka` di kanan bawah), 30% kiri 1 lembar kaca frosted gelap transparan (`alpha 154`) tanpa kotak-di-dalam-kotak berisi lockup 4× SS `GT4 D-SPEC 7 / SPEC II REVISITED`, metadata disc singkat (`SCUS-97436 • Spec II v1.10`), daftar aksi primer tipografis dengan sorot bar *off-white* solid (`MAIN GT4`, `BALAP CEPAT`, `KEMBALI KE GAME`, opsional `LANJUT BALAP`), indeks utilitas 2 kolom terbuka (`MOD (N)`, `PENGATURAN`, `KONTROL` \| `DATA SAVE`, `BUAT EVENT`, `LAINNYA...`), deskripsi konteks bawah, dan popover kaca frosted `ALAT & UTILITAS` yang serasi di sebelah kanan rail. |
 | `7984073` | **Standar Desain Anti-AI-Slop (`AGENTS.md`):** menanam aturan disiplin desain Anti-AI-Slop (Ruthless Subtraction, nol duplikasi info, hierarki tegas, larang klise dekorasi AI, warna semantik, breathing room Polyphony Digital, real states, & self-critique) permanen di repo. |
 | `be07617` | **Auto-Sync Rules (`AGENTS.md`):** menambahkan aturan sinkronisasi progres otomatis ke `Gaming-Station.` dan mencatat verifikasi `SettingsScreen` (`a512729`). |
@@ -105,9 +106,10 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 
 ## 4. Rencana Berikutnya (Next Up)
 
-1. **Audit & Rombak Sisa Bab B** satu per satu berdasarkan screenshot perangkat asli & persetujuan preview:
+1. **Verifikasi HP Logo UI `GTD APEX` & `QuickRaceScreen` Opsi C (`05395ff`)**, lalu rombak layar aplikasi tersisa (`Data Save`, `Kontrol`, `Buat Event`, `Database Mobil`, `Editor Save`).
+2. **Audit & Rombak Sisa Bab B** satu per satu berdasarkan screenshot perangkat asli & persetujuan preview:
    - `ReplayTheaterRoot` (Replay Theater)
    - `LobbyRoot` (Online Battle Home)
    - `HomeRoot` (GT Mode Home / Garage)
-2. **Modernisasi Menu Tambahan** sesuai permintaan user (misal sub-halaman `OptionRoot`, Pause Menu, Race Result, atau menu GT Mode lainnya).
-3. **Polish Opsional & Tag Rilis Permanen (`v1.0`):** Setelah seluruh menu target terverifikasi stabil di HP, kunci rilis permanen terpisah (`v1.0`) di GitHub Releases agar tidak tertimpa update `offline-latest`.
+3. **Rebranding Penuh ke `GTD APEX` (Garapan Selanjutnya):** ganti ikon aplikasi Android (`packaging/icon.png` + `mipmap-*` memakai emblem geometris Corsa), nama launcher HP (`GT4 D-Spec 7` → `GTD APEX`), dan badge in-game (`gt4_dspec_badge.png` / `gt4_logo.png`).
+4. **Polish Opsional & Tag Rilis Permanen (`v1.0`):** Setelah seluruh menu target terverifikasi stabil di HP, kunci rilis permanen terpisah (`v1.0`) di GitHub Releases agar tidak tertimpa update `offline-latest`.
