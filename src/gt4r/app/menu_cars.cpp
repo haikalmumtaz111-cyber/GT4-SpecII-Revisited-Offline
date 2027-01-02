@@ -168,6 +168,7 @@ void MenuCars::begin_frame(u64 frame, u64 motion_frame) {
     frame_ = frame, motion_frame_ = motion_frame, ++shown_;
     fading_now_ = false;
     hide_stage_ = false;
+    paddock_reflection_ = 0.0f;
     for (auto& [w, f] : faces_) f.seen = false;
 }
 
@@ -986,6 +987,7 @@ void MenuCars::draw(const menu::LiveWidget& face, menu::Project* project, const 
     // The "advanced" stage takes the car at (x, y, -z) turned half round (0x1D5B88).
     const float z = s.advanced ? -m.cur[2] : m.cur[2];
     const float yaw = s.advanced ? m.yaw + 180 : m.yaw;
+    last_car_yaw_ = yaw;
     if (s.advanced) stage_camera(v, view, proj, eye);
     const menu::StageMotion* om = s.advanced || s.option_motion.empty() ? nullptr : option_motion(project, page, s.option_motion);
     // The page's camera motion (loadModelOptionMotion) at its clock's time (0 until the page plays
@@ -1157,7 +1159,7 @@ void MenuCars::draw(const menu::LiveWidget& face, menu::Project* project, const 
     // `mirror` (normal mode): first the car and those models turned upside down about the floor
     // they stand on, without the car's shadow, its picture added to the page at 0.3 of its alpha
     // (0x156820; the composite's ALPHA 0x68, Cs x FIX + Cd, 0x2175D4); then the car.
-    if (s.mirror && !s.advanced) {
+    if ((s.mirror && !s.advanced) || paddock_reflection_ > 0.001f) {
         std::vector<render::DrawItem> mirrored = sets;
         c->visual->add_items(mirrored, state, eye);
         if (roulette)
@@ -1190,10 +1192,11 @@ void MenuCars::draw(const menu::LiveWidget& face, menu::Project* project, const 
         const int tw = smaller ? std::min(rw, 640) : rw;
         const int th = smaller ? std::min(rh, 480) : rh;
         mo.clear[0] = mo.clear[1] = mo.clear[2] = 0, mo.clear[3] = 1;
+        const float refl_strength = (paddock_reflection_ > 0.001f) ? paddock_reflection_ : 0.3f;
         if (ensure_target(mirror_target_, tw, th, true) &&
             mirror_view_->draw_to(mirror_target_.gpu, tw, th, view * flip, proj, under, mirrored, mo, nullptr, smaller)) {
             SDL_SetTextureBlendMode(mirror_target_.texture, SDL_BLENDMODE_ADD);
-            SDL_SetTextureAlphaModFloat(mirror_target_.texture, o.composite_alpha * 0.3f);
+            SDL_SetTextureAlphaModFloat(mirror_target_.texture, o.composite_alpha * refl_strength);
             SDL_RenderTexture(r, mirror_target_.texture, nullptr, &page_rect);
         }
     }

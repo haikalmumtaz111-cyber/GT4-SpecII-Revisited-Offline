@@ -456,6 +456,7 @@ bool DspecMenuUi::draw_widget_image(App& app, Runtime& rt, const LiveWidget& pag
     menu::Project* proj = rt.project_of(page);
     if (!from_disk && proj) {
         img = proj->image(page.name, path);
+        if (!img && page.name != "MakerRoot") img = proj->image("MakerRoot", path);
     }
     if (!img) {
         std::string clean = path;

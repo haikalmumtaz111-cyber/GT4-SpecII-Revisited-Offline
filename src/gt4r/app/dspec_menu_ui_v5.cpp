@@ -1103,11 +1103,38 @@ void draw_corner_tri(SDL_Renderer* r, float x, float y, float sz, Color c) {
     SDL_RenderGeometry(r, nullptr, v, 3, nullptr, 0);
 }
 
+void draw_radial_ellipse(SDL_Renderer* r, float cx, float cy, float rx, float ry, Color inner, Color outer) {
+    if (!r || rx <= 1.0f || ry <= 1.0f) return;
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    constexpr int kSeg = 28;
+    SDL_Vertex v[kSeg + 2]{};
+    const SDL_FColor ci{float(inner.r) / 255.0f, float(inner.g) / 255.0f, float(inner.b) / 255.0f, float(inner.a) / 255.0f};
+    const SDL_FColor co{float(outer.r) / 255.0f, float(outer.g) / 255.0f, float(outer.b) / 255.0f, float(outer.a) / 255.0f};
+    v[0].position = {cx, cy};
+    v[0].color = ci;
+    for (int i = 0; i <= kSeg; ++i) {
+        const float a = float(i) * (6.2831853f / float(kSeg));
+        v[i + 1].position = {cx + std::cos(a) * rx, cy + std::sin(a) * ry};
+        v[i + 1].color = co;
+    }
+    int idx[kSeg * 3]{};
+    for (int i = 0; i < kSeg; ++i) {
+        idx[i * 3 + 0] = 0;
+        idx[i * 3 + 1] = i + 1;
+        idx[i * 3 + 2] = i + 2;
+    }
+    SDL_RenderGeometry(r, nullptr, v, kSeg + 2, idx, kSeg * 3);
+}
+
 std::string find_maker_logo_vfs(App& app, const std::string& maker_key) {
     if (maker_key.empty() || !app.vfs()) return {};
     const std::string mk = to_lower_v5(maker_key);
-    for (const char* dir : {"piece/tuner_logo/", "piece/tuner_logo2/", "piece/maker_logo/"}) {
+    for (const char* dir : {"piece/tuner_logo2/", "piece/maker_logo/", "piece/tuner_logo/"}) {
         const std::string p = std::string(dir) + mk + ".img";
+        if (app.vfs()->exists(p)) return p;
+    }
+    for (const char* dir : {"image/piece/tuner_logo2/", "piece/tuner_logo2/"}) {
+        const std::string p = std::string(dir) + mk + ".png";
         if (app.vfs()->exists(p)) return p;
     }
     return {};
@@ -1572,6 +1599,11 @@ void DspecMenuUi::render_maker(App& app, Runtime& rt, LiveWidget& page, Ui& ui) 
     dspec::draw_grad_v(r, 0, H - 44.0f, W, 44.0f, Color{6, 9, 14, 0}, Color{6, 9, 14, 150});
 
     const MakerPageData data = collect_maker_data(rt, page);
+    for (const auto& mi : data.makers) {
+        if (!mi.key.empty() && !mi.image_path.empty()) {
+            maker_logo_cache_[to_lower_v5(mi.key)] = {mi.image_path, mi.from_disk};
+        }
+    }
     const LiveWidget* foc = rt.focused();
 
     // Build visible filtered makers & find active selection early (needed for info chip & grid)
@@ -2061,14 +2093,30 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
     const Tex& pbg = load_tex(paddock_bg_, dspec_art::kPaddockGarageBgPng, dspec_art::kPaddockGarageBgPng_size);
     const Tex& icons = load_tex(brand_icons_, dspec_art::kBrandCentralIconsPng, dspec_art::kBrandCentralIconsPng_size);
 
-    // 1. HD Dark Motorsport Paddock Garage Backdrop (matches Foto 1: LED beams, tire stacks, concrete bay)
+    // 1. HD Turntable Paddock Garage Backdrop with subtle camera-synced parallax
     ui.fill(0, 0, W, H, Color{10, 12, 16, 255});
-    draw_cover(r, pbg, 0, 0, W, H, 255);
-    // Gentle atmospheric vignette on outer edges so HUD & telemetry stay crisp
-    dspec::draw_grad_v(r, 0, 0, W, 56.0f, Color{6, 8, 12, 165}, Color{6, 8, 12, 0});
-    dspec::draw_grad_v(r, 0, H - 108.0f, W, 108.0f, Color{6, 8, 12, 0}, Color{6, 8, 12, 224});
+    const float yaw_rad = (cars ? cars->last_car_yaw() : 0.0f) * 0.0174533f;
+    const float pad_x = W * 0.022f;
+    const float pad_y = H * 0.014f;
+    const float par_x = std::clamp(std::sin(yaw_rad) * 7.0f, -pad_x + 1.0f, pad_x - 1.0f);
+    const float par_y = std::clamp(std::cos(yaw_rad) * 1.6f, -pad_y + 0.5f, pad_y - 0.5f);
+    draw_cover(r, pbg, -pad_x + par_x, -pad_y + par_y, W + pad_x * 2.0f, H + pad_y * 2.0f, 255);
 
-    // 2. Render REAL LIVE 3D ROTATING SHOWROOM CAR + Ground Shadow directly over our HD Paddock Garage!
+    // Grounded Contact Shadow / Ambient Occlusion pool directly on the turntable surface beneath the car
+    const float ao_cx = W * 0.5f + par_x * 0.25f;
+    const float ao_cy = H * 0.655f;
+    draw_radial_ellipse(r, ao_cx, ao_cy, 148.0f, 30.0f, Color{3, 5, 8, 128}, Color{3, 5, 8, 0});
+    draw_radial_ellipse(r, ao_cx, ao_cy + 1.5f, 98.0f, 16.0f, Color{2, 3, 5, 155}, Color{2, 3, 5, 0});
+
+    // Subtle overhead volumetric studio spotlight falloff tying the ceiling LED beams to the car bay
+    draw_radial_ellipse(r, W * 0.5f + par_x * 0.5f, H * 0.34f, W * 0.30f, H * 0.36f,
+                        Color{205, 222, 245, 18}, Color{205, 222, 245, 0});
+
+    // Gentle atmospheric vignette on outer top/bottom edges so HUD & filmstrip stay crisp
+    dspec::draw_grad_v(r, 0, 0, W, 52.0f, Color{6, 8, 12, 160}, Color{6, 8, 12, 0});
+    dspec::draw_grad_v(r, 0, H - 104.0f, W, 104.0f, Color{6, 8, 12, 0}, Color{6, 8, 12, 218});
+
+    // 2. Render REAL LIVE 3D ROTATING SHOWROOM CAR + Real-Time 3D Floor Reflection + Ground Shadow!
     if (cars && data.car_face) {
         const float scale = float(Ui::kHeight) / 480.0f;
         const float x0 = (W - 640.0f * scale) * 0.5f;
@@ -2076,7 +2124,8 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
         cars->set_still(false);
         cars->set_page_scale(1.0f);
         cars->set_beside(side);
-        cars->set_hide_stage(true); // Composites car + floor shadow straight onto our HD paddock garage!
+        cars->set_hide_stage(true);           // Composite cleanly over our HD turntable paddock garage
+        cars->set_paddock_reflection(0.22f);  // Real-time 3D mirrored floor reflection on the brushed turntable!
         const menu::Rect at = data.car_face->data.rect("geometry").value_or(menu::Rect{0, 0, 640, 480});
         const SDL_FRect dst{x0 + at.x * scale, at.y * scale, at.w * scale, at.h * scale};
         cars->draw(*data.car_face, rt.project(), page.name, at, dst, 1.0f);
@@ -2155,21 +2204,31 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
         }
     }
 
-    // 3c. Center Car Identity: Official Maker Emblem + Maker Name + Big Car Name + Crimson Class Pill
+    // 3c. Center Car Identity: Official Crisp Maker Emblem + Maker Name + Big Car Name + Crimson Class Pill
     const std::string resolved_maker_key = !data.maker_key.empty() ? data.maker_key : st.maker_key;
-    std::string maker_logo = data.maker_logo_path;
-    bool maker_logo_disk = data.maker_logo_disk;
-    if (maker_logo.empty() && !resolved_maker_key.empty()) {
-        maker_logo = find_maker_logo_vfs(app, resolved_maker_key);
-        maker_logo_disk = false;
+    std::string maker_logo;
+    bool maker_logo_disk = false;
+    if (!resolved_maker_key.empty()) {
+        if (const auto it = maker_logo_cache_.find(to_lower_v5(resolved_maker_key)); it != maker_logo_cache_.end()) {
+            maker_logo = it->second.first;
+            maker_logo_disk = it->second.second;
+        }
+        if (maker_logo.empty()) {
+            maker_logo = find_maker_logo_vfs(app, resolved_maker_key);
+            maker_logo_disk = false;
+        }
+    }
+    if (maker_logo.empty()) {
+        maker_logo = data.maker_logo_path;
+        maker_logo_disk = data.maker_logo_disk;
     }
 
     const float center_max_r = tabs_x0 - 12.0f;
     if (center_max_r > cur_x + 60.0f) {
         float cx = cur_x;
         if (!maker_logo.empty()) {
-            if (draw_widget_image(app, rt, page, maker_logo, maker_logo_disk, SDL_FRect{cx, 5.5f, 28.0f, 22.0f}, false, 252)) {
-                cx += 33.0f;
+            if (draw_widget_image(app, rt, page, maker_logo, maker_logo_disk, SDL_FRect{cx, 5.0f, 32.0f, 24.0f}, false, 255)) {
+                cx += 37.0f;
             }
         }
         const std::string maker_up = !resolved_maker_key.empty() ? to_upper_v5(maker_brand_title(resolved_maker_key)) : std::string();

@@ -58,6 +58,10 @@ public:
     void set_beside(float units) { beside_ = units > 0 ? units : 0; }
     // When true, skips drawing GT4's grey studio stage backdrops so the 3D car & floor shadow composite over a custom HD backdrop.
     void set_hide_stage(bool hide) { hide_stage_ = hide; }
+    // When > 0, draws a subtle real-time 3D mirrored floor reflection under the car even on advanced stages (e.g. Paddock turntable).
+    void set_paddock_reflection(float alpha) { paddock_reflection_ = alpha > 0.0f ? (alpha < 0.6f ? alpha : 0.6f) : 0.0f; }
+    // Latest showroom car yaw angle in degrees (used for subtle synced backdrop parallax).
+    float last_car_yaw() const { return last_car_yaw_; }
     // Whether a car was fading in in the last picture, or a normal face's car was loading (its fade comes next): the pages
     // are then drawn into a picture of their own, so the car's face can read what is behind it (draw). (Through a new
     // car's loading too: the pages' drawing does not change between two cars, and nothing is made again for the next.)
@@ -152,6 +156,8 @@ private:
     float page_scale_ = 1;
     float beside_ = 0;
     bool hide_stage_ = false;
+    float paddock_reflection_ = 0.0f;
+    float last_car_yaw_ = 0.0f;
     menu::Rect page_part() const { return {-beside_, 0, 640 + 2 * beside_, 480}; }
     bool fading_ = false, fading_now_ = false; // a car fading in: in the last picture, in this one
     bool waiting_ = false, waiting_now_ = false; // a normal face's car loading: in the last picture, in this one

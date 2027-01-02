@@ -277,6 +277,7 @@ private:
     int maker_scroll_row_ = 0;
     int maker_country_scroll_ = 0;
     bool maker_auto_focused_ = false;
+    std::map<std::string, std::pair<std::string, bool>> maker_logo_cache_;
 
     gt3r::HitList car_hits_;
     gt3r::HitList color_hits_;
