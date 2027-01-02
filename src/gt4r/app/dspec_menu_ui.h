@@ -222,6 +222,7 @@ private:
     Tex category_bg_{};
     Tex world_map_bg_{};
     Tex brand_icons_{};
+    Tex paddock_bg_{};
 
     // Pre-baked 128x128 analytical SDF rounded-rect textures for silky anti-aliased curves
     SDL_Texture* aa_fill_tex_ = nullptr;
@@ -279,7 +280,11 @@ private:
 
     gt3r::HitList car_hits_;
     gt3r::HitList color_hits_;
+    gt3r::HitList car_tab_hits_;
     gt3r::UiRect car_back_btn_{};
+    gt3r::UiRect car_prev_btn_{};
+    gt3r::UiRect car_next_btn_{};
+    int car_subtab_ = 0; // 0=Specifications, 1=Customization/Paint, 2=History/Specs
 
     gt3r::HitList popup_row_hits_;
     gt3r::HitList popup_left_hits_;

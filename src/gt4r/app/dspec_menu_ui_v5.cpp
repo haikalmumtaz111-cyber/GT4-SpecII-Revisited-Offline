@@ -4,6 +4,7 @@
 #include "gt4r/app/dspec_ui.h"
 #include "gt4r/app/menu_cars.h"
 #include "gt4r/audio/app_sound.h"
+#include "gt4r/formats/db/car_parts.h"
 #include "gt4r/formats/db/specdb.h"
 #include "gt4r/menu/faces_frame.h"
 #include "gt4r/menu/game.h"
@@ -40,6 +41,8 @@ extern const unsigned char kWorldMapBgPng[];
 extern const std::size_t kWorldMapBgPng_size;
 extern const unsigned char kBrandCentralIconsPng[];
 extern const std::size_t kBrandCentralIconsPng_size;
+extern const unsigned char kPaddockGarageBgPng[];
+extern const std::size_t kPaddockGarageBgPng_size;
 } // namespace dspec_art
 
 namespace {
@@ -295,19 +298,41 @@ void draw_gt_color_chip(Ui& ui, const LiveWidget& chip_widget, const UiRect& dst
     ui.fill(dst.x, dst.y, dst.w, dst.h * 0.28f, Color{255, 255, 255, 42});
 }
 
-// Parse drivetrain / power / torque from CarRoot's tooltip ("Type: MR  Power: 764HP/6000rpm  Torque: ...")
+// Real telemetry stats & engine dyno curves pulled from GT4 SpecDB (ENGINE/CHASSIS/DRIVETRAIN/GEAR) + tooltip fallback
 struct ParsedCarStats {
     std::string drivetrain = "--";
     std::string power = "--";
     std::string torque = "--";
     std::string weight = "--";
-    float power_num = 0.0f;
-    float torque_num = 0.0f;
-    float weight_num = 0.0f;
+    std::string maker_key;
+    float power_num = 0.0f;         // HP / PS
+    float torque_num = 0.0f;        // Nm
+    float weight_num = 0.0f;        // KG
+    int front_weight_pct = 50;      // CHASSIS front weight distribution %
+    int gears = 0;                  // GEAR forward gears
+    int rev_limit_rpm = 0;          // ENGINE rev limit RPM
+    int power_rpm = 0;              // Peak power RPM
+    int torque_rpm = 0;             // Peak torque RPM
+    int grip_score = 1000;          // Average front/rear tire grip per mille
+    int category_id = -1;           // GENERIC_CAR category (0=Production, 1=Race, 2=Tuned, 3=Concept)
+    std::array<float, 12> power_bars{};  // Normalized 0..1 power curve equalizer bars
+    std::array<float, 14> torque_pts{};  // Normalized 0..1 torque curve points
+    bool has_curve = false;
 };
 
 ParsedCarStats parse_car_stats(const std::string& tip, db::SpecDb* db, const std::string& car_code) {
     ParsedCarStats s;
+    // Default smooth baseline curve if engine points aren't present
+    for (int i = 0; i < 12; ++i) {
+        const float t = float(i) / 11.0f;
+        s.power_bars[static_cast<std::size_t>(i)] = std::clamp(0.18f + 0.82f * std::pow(t, 0.85f) * (1.0f - 0.14f * std::max(0.0f, t - 0.82f) * 5.0f), 0.12f, 1.0f);
+    }
+    for (int i = 0; i < 14; ++i) {
+        const float t = float(i) / 13.0f;
+        const float bell = std::exp(-std::pow((t - 0.62f) / 0.38f, 2.0f));
+        s.torque_pts[static_cast<std::size_t>(i)] = std::clamp(0.24f + 0.72f * bell, 0.15f, 1.0f);
+    }
+
     auto extract_after = [&](const char* key) -> std::string {
         const std::string low = to_lower_v5(tip);
         const std::string k = to_lower_v5(key);
@@ -323,44 +348,106 @@ ParsedCarStats parse_car_stats(const std::string& tip, db::SpecDb* db, const std
         }
         return trim_v5(tip.substr(start, end - start));
     };
-    if (const std::string dt = extract_after("Type:"); !dt.empty()) s.drivetrain = dt;
-    if (const std::string pw = extract_after("Power:"); !pw.empty()) s.power = pw;
-    if (const std::string tq = extract_after("Torque:"); !tq.empty()) s.torque = tq;
-    if (const std::string wt = extract_after("Weight:"); !wt.empty()) s.weight = wt;
-
     auto first_float = [](const std::string& str) -> float {
         const char* p = str.c_str();
         while (*p && !std::isdigit(static_cast<unsigned char>(*p))) ++p;
         if (!*p) return 0.0f;
         return float(std::atof(p));
     };
-    s.power_num = first_float(s.power);
-    s.torque_num = first_float(s.torque);
-    s.weight_num = first_float(s.weight);
-
-    // Strip rpm tail if too wide for crisp telemetry readout (keep numeric + unit clean)
     auto short_val = [](const std::string& v) -> std::string {
         const size_t sl = v.find('/');
         if (sl != std::string::npos) return trim_v5(v.substr(0, sl));
         return v;
     };
-    s.power = short_val(s.power);
-    s.torque = short_val(s.torque);
 
-    // Pull exact weight from GT4 SpecDB CHASSIS table if tooltip omitted weight
-    if (s.weight_num <= 0.0f && db && !car_code.empty()) {
-        if (const db::Table* ch_tbl = db->table("CHASSIS")) {
-            for (const db::CarEntry& ce : db->cars()) {
-                if (ce.label == car_code) {
-                    if (const ByteSpan ch = ch_tbl->row(ce.id); ch.size() >= 0x20) {
-                        const u16 mass = u16(ch[0x18]) | (u16(ch[0x19]) << 8);
-                        if (mass >= 250 && mass <= 4000) {
-                            s.weight_num = float(mass);
-                            s.weight = std::to_string(mass) + " KG";
-                        }
-                    }
-                    break;
+    if (const std::string dt = extract_after("Type:"); !dt.empty()) s.drivetrain = dt;
+    const std::string tip_pw = short_val(extract_after("Power:"));
+    const std::string tip_tq = short_val(extract_after("Torque:"));
+    const std::string tip_wt = short_val(extract_after("Weight:"));
+    if (const float v = first_float(tip_pw); v > 1.0f) s.power_num = v, s.power = tip_pw;
+    if (const float v = first_float(tip_tq); v > 1.0f) s.torque_num = v, s.torque = tip_tq;
+    if (const float v = first_float(tip_wt); v > 100.0f) s.weight_num = v, s.weight = tip_wt;
+
+    // Authoritative GT4 SpecDB lookup via db::car_parts (fixes missing/blank "----" tooltip stats!)
+    if (db && !car_code.empty()) {
+        if (const std::optional<db::CarParts> cp = db::car_parts(*db, car_code)) {
+            if (cp->car_row.size() > 0x10) {
+                const int mid = int(cp->car_row[0x0F]);
+                if (const auto it = db->makers().find(mid); it != db->makers().end()) {
+                    s.maker_key = it->second;
                 }
+                s.category_id = int(cp->car_row[0x10]) & 0x03;
+            }
+
+            if (const auto eng = db::Engine::read(db::part_row(*db, cp->part(db::PartTable::Engine)))) {
+                const db::Engine::Peak pk = eng->peak();
+                const float ps = (pk.ps > 1.0f) ? pk.ps : float(eng->catalog_ps);
+                const float kgfm = (pk.kgfm > 0.1f) ? pk.kgfm : (float(eng->catalog_torque) * 0.01f);
+                const float nm = kgfm * 9.80665f;
+                if (ps > 1.0f) {
+                    s.power_num = ps;
+                    s.power = std::to_string(int(std::lround(ps))) + " HP";
+                }
+                if (nm > 1.0f) {
+                    s.torque_num = nm;
+                    s.torque = std::to_string(int(std::lround(nm))) + " Nm";
+                }
+                s.power_rpm = pk.power_rpm;
+                s.torque_rpm = pk.torque_rpm;
+                s.rev_limit_rpm = int(eng->rev_limit) * 100;
+
+                // Sample real engine power & torque curve for AC EVO dyno visualizations
+                if (eng->points >= 3) {
+                    const int n = std::min(eng->points, 24);
+                    float max_p = 1.0f, max_t = 1.0f;
+                    std::array<float, 24> p_raw{}, t_raw{};
+                    for (int i = 0; i < n; ++i) {
+                        const float rpm = float(eng->rpm[static_cast<std::size_t>(i)]) * 100.0f;
+                        const float tq = float(eng->torque[static_cast<std::size_t>(i)]) * 0.01f;
+                        const float pw = tq * rpm / 716.2f;
+                        t_raw[static_cast<std::size_t>(i)] = tq;
+                        p_raw[static_cast<std::size_t>(i)] = pw;
+                        max_t = std::max(max_t, tq);
+                        max_p = std::max(max_p, pw);
+                    }
+                    auto sample_arr = [&](const std::array<float, 24>& arr, float norm, float u) -> float {
+                        const float f = std::clamp(u, 0.0f, 1.0f) * float(n - 1);
+                        const int i0 = std::clamp(int(f), 0, n - 1);
+                        const int i1 = std::min(n - 1, i0 + 1);
+                        const float a = f - float(i0);
+                        return std::clamp((arr[static_cast<std::size_t>(i0)] * (1.0f - a) + arr[static_cast<std::size_t>(i1)] * a) / norm, 0.08f, 1.0f);
+                    };
+                    for (int i = 0; i < 12; ++i) {
+                        s.power_bars[static_cast<std::size_t>(i)] = sample_arr(p_raw, max_p, float(i) / 11.0f);
+                    }
+                    for (int i = 0; i < 14; ++i) {
+                        s.torque_pts[static_cast<std::size_t>(i)] = sample_arr(t_raw, max_t, float(i) / 13.0f);
+                    }
+                    s.has_curve = true;
+                }
+            }
+
+            if (const auto ch = db::Chassis::read(db::part_row(*db, cp->part(db::PartTable::Chassis)))) {
+                if (ch->weight_kg >= 200 && ch->weight_kg <= 5000) {
+                    s.weight_num = float(ch->weight_kg);
+                    s.weight = std::to_string(ch->weight_kg) + " KG";
+                }
+                if (ch->front_weight_pct >= 20 && ch->front_weight_pct <= 80) {
+                    s.front_weight_pct = int(ch->front_weight_pct);
+                }
+                if (ch->grip_front > 0 || ch->grip_rear > 0) {
+                    s.grip_score = int(ch->grip_front + ch->grip_rear) / 2;
+                }
+            }
+
+            if (const auto dt = db::Drivetrain::read(db::part_row(*db, cp->part(db::PartTable::Drivetrain)))) {
+                if (const char* lay = dt->layout(); lay && lay[0] != '\0') {
+                    s.drivetrain = lay;
+                }
+            }
+
+            if (const auto gr = db::Gear::read(db::part_row(*db, cp->part(db::PartTable::Gear)))) {
+                s.gears = gr->gears;
             }
         }
     }
@@ -766,7 +853,7 @@ std::string maker_display_name(std::string s) {
 }
 
 // ============================================================================
-// CarRoot data collection helper (AC EVO Paddock Telemetry — Opsi 3)
+// CarRoot data collection & AC EVO Telemetry helpers (Opsi 3)
 // ============================================================================
 struct CarThumbItem {
     std::shared_ptr<LiveWidget> widget;
@@ -788,20 +875,252 @@ struct CarPageData {
     std::string current_car_code;
     std::string current_car_name;
     std::string current_col_name;
-    std::string category_label; // NORMAL / RACING
+    std::string category_label; // RACING // LMP, RACING // GT, PRODUCTION, etc.
+    std::string maker_key;
     std::string maker_logo_path;
     bool maker_logo_disk = false;
     std::string car_logo_path;
     bool car_logo_disk = false;
 };
 
-CarPageData collect_car_data(Runtime& rt, LiveWidget& page) {
+void draw_power_bars_ac(SDL_Renderer* r, const UiRect& box, const std::array<float, 12>& bars) {
+    if (!r || box.w <= 4.0f || box.h <= 4.0f) return;
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    constexpr int N = 12;
+    const float gap = 1.6f;
+    const float bw = std::max(1.5f, (box.w - gap * float(N - 1)) / float(N));
+    int peak_idx = 0;
+    float peak_val = -1.0f;
+    for (int i = 0; i < N; ++i) {
+        if (bars[static_cast<std::size_t>(i)] > peak_val) {
+            peak_val = bars[static_cast<std::size_t>(i)];
+            peak_idx = i;
+        }
+    }
+    // Subtle baseline
+    SDL_SetRenderDrawColor(r, 255, 255, 255, 42);
+    const SDL_FRect base{box.x, box.bottom() - 0.8f, box.w, 0.8f};
+    SDL_RenderFillRect(r, &base);
+
+    for (int i = 0; i < N; ++i) {
+        const float v = std::clamp(bars[static_cast<std::size_t>(i)], 0.10f, 1.0f);
+        const float bh = std::max(2.0f, (box.h - 2.0f) * v);
+        const float bx = box.x + float(i) * (bw + gap);
+        const float by = box.bottom() - 1.5f - bh;
+        if (i == peak_idx) {
+            SDL_SetRenderDrawColor(r, 234, 62, 70, 240);
+        } else {
+            const uint8_t a = uint8_t(120 + int(115.0f * v));
+            SDL_SetRenderDrawColor(r, 210, 220, 236, a);
+        }
+        const SDL_FRect fr{bx, by, bw, bh};
+        SDL_RenderFillRect(r, &fr);
+    }
+}
+
+void draw_torque_curve_ac(SDL_Renderer* r, const UiRect& box, const std::array<float, 14>& pts) {
+    if (!r || box.w <= 4.0f || box.h <= 4.0f) return;
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    // Subtle horizontal guide lines
+    SDL_SetRenderDrawColor(r, 255, 255, 255, 26);
+    SDL_RenderLine(r, box.x, box.bottom() - 0.5f, box.right(), box.bottom() - 0.5f);
+    SDL_RenderLine(r, box.x, box.y + box.h * 0.5f, box.right(), box.y + box.h * 0.5f);
+
+    // Subtle shaded area under curve
+    constexpr int N = 14;
+    std::array<SDL_FPoint, N> p{};
+    for (int i = 0; i < N; ++i) {
+        const float t = float(i) / float(N - 1);
+        const float v = std::clamp(pts[static_cast<std::size_t>(i)], 0.08f, 1.0f);
+        p[static_cast<std::size_t>(i)] = {box.x + t * box.w, box.bottom() - 1.5f - v * (box.h - 3.0f)};
+    }
+    for (int i = 0; i < N - 1; ++i) {
+        const auto& a = p[static_cast<std::size_t>(i)];
+        const auto& b = p[static_cast<std::size_t>(i + 1)];
+        SDL_Vertex verts[4]{};
+        const SDL_FColor top_c{0.82f, 0.87f, 0.96f, 0.16f};
+        const SDL_FColor bot_c{0.82f, 0.87f, 0.96f, 0.02f};
+        verts[0].position = {a.x, a.y}, verts[0].color = top_c;
+        verts[1].position = {b.x, b.y}, verts[1].color = top_c;
+        verts[2].position = {b.x, box.bottom() - 1.0f}, verts[2].color = bot_c;
+        verts[3].position = {a.x, box.bottom() - 1.0f}, verts[3].color = bot_c;
+        const int idx[6] = {0, 1, 2, 0, 2, 3};
+        SDL_RenderGeometry(r, nullptr, verts, 4, idx, 6);
+    }
+    // Crisp bright curve polyline (double-stroked for visibility)
+    SDL_SetRenderDrawColor(r, 236, 242, 252, 238);
+    for (int i = 0; i < N - 1; ++i) {
+        const auto& a = p[static_cast<std::size_t>(i)];
+        const auto& b = p[static_cast<std::size_t>(i + 1)];
+        SDL_RenderLine(r, a.x, a.y, b.x, b.y);
+        SDL_RenderLine(r, a.x, a.y + 0.7f, b.x, b.y + 0.7f);
+    }
+}
+
+void draw_weight_schematic_ac(Ui& ui, const UiRect& box, int front_pct) {
+    SDL_Renderer* r = ui.renderer();
+    if (!r || box.w <= 8.0f || box.h <= 8.0f) return;
+    const float cy = box.bottom() - 3.5f;
+    // Horizontal axle balance bar
+    ui.fill(box.x + 2.0f, cy, box.w - 4.0f, 1.4f, Color{255, 255, 255, 76});
+    // Left & right wheel balance pips
+    ui.fill_circle(box.x + 4.0f, cy + 0.7f, 2.2f, Color{186, 198, 218, 210});
+    ui.fill_circle(box.right() - 4.0f, cy + 0.7f, 2.2f, Color{186, 198, 218, 210});
+
+    // Kettlebell / KG weight icon positioned along front/rear weight distribution
+    const float u = std::clamp(float(front_pct) / 100.0f, 0.30f, 0.70f);
+    const float wx = box.x + 6.0f + (box.w - 12.0f) * u;
+    const float kw = 14.0f, kh = 10.5f;
+    const float kx = wx - kw * 0.5f;
+    const float ky = cy - kh - 2.0f;
+    // Handle ring
+    ui.frame(wx - 3.0f, ky - 2.6f, 6.0f, 3.2f, Color{216, 224, 238, 220});
+    // Trapezoid / rounded weight body
+    ui.fill(kx, ky, kw, kh, Color{216, 224, 238, 228});
+    dspec::font_center_in(ui, gt3r::FontFace::Title, 6.4f, kx, kw, ky + (kh - dspec::font_cap(gt3r::FontFace::Title, 6.4f)) * 0.5f,
+                          "KG", Color{14, 18, 26, 255});
+}
+
+void draw_drivetrain_diagram_ac(Ui& ui, const UiRect& box, const std::string& layout) {
+    SDL_Renderer* r = ui.renderer();
+    if (!r || box.w <= 10.0f || box.h <= 10.0f) return;
+    const std::string dt = to_upper_v5(layout);
+    const bool front_driven = (dt == "FF" || dt == "4WD" || dt == "AWD");
+    const bool rear_driven = (dt != "FF"); // FR, MR, RR, 4WD, AWD
+    const bool mid_eng = (dt == "MR");
+    const bool rear_eng = (dt == "RR");
+
+    const float cx = box.x + box.w * 0.5f;
+    const float cy = box.y + box.h * 0.5f;
+    const float ax_half_w = std::min(12.5f, box.w * 0.34f);
+    const float ax_half_h = std::min(6.5f, box.h * 0.34f);
+    const float lx = cx - ax_half_w;
+    const float rx = cx + ax_half_w;
+    const float ty = cy - ax_half_h;
+    const float by = cy + ax_half_h;
+
+    const Color axle_dim{136, 148, 168, 165};
+    const Color axle_hi{244, 248, 255, 245};
+    const Color eng_col{230, 52, 62, 240};
+
+    // Longitudinal driveshaft / chassis spine
+    ui.fill(lx, cy - 1.0f, rx - lx, 2.0f, (front_driven && rear_driven) ? axle_hi : axle_dim);
+    // Front axle (left side) & Rear axle (right side)
+    ui.fill(lx - 1.0f, ty, 2.0f, by - ty, front_driven ? axle_hi : axle_dim);
+    ui.fill(rx - 1.0f, ty, 2.0f, by - ty, rear_driven ? axle_hi : axle_dim);
+
+    // 4 wheels (horizontal tire capsules)
+    const float ww = 6.5f, wh = 3.2f;
+    const Color fw_col = front_driven ? axle_hi : Color{112, 124, 144, 185};
+    const Color rw_col = rear_driven ? axle_hi : Color{112, 124, 144, 185};
+    ui.fill(lx - ww * 0.5f, ty - wh * 0.5f, ww, wh, fw_col);
+    ui.fill(lx - ww * 0.5f, by - wh * 0.5f, ww, wh, fw_col);
+    ui.fill(rx - ww * 0.5f, ty - wh * 0.5f, ww, wh, rw_col);
+    ui.fill(rx - ww * 0.5f, by - wh * 0.5f, ww, wh, rw_col);
+
+    // Engine block indicator (left = front engine, center-right = mid engine, right = rear engine)
+    const float ex = rear_eng ? (rx - 2.0f) : (mid_eng ? (cx + 2.5f) : (lx + 3.5f));
+    ui.fill(ex - 2.5f, cy - 2.5f, 5.0f, 5.0f, eng_col);
+}
+
+void draw_perf_radar_and_sliders(SDL_Renderer* r, Ui& ui, const UiRect& box, const ParsedCarStats& st, bool is_racing) {
+    if (!r || box.w <= 20.0f || box.h <= 18.0f) return;
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+
+    // Left: 6-axis Hexagon Radar Chart
+    const float rad = std::min(13.5f, box.h * 0.44f);
+    const float cx = box.x + rad + 2.0f;
+    const float cy = box.y + box.h * 0.5f;
+
+    const float p_norm = std::clamp(st.power_num / 900.0f, 0.18f, 1.0f);
+    const float t_norm = std::clamp(st.torque_num / 820.0f, 0.18f, 1.0f);
+    const float w_norm = st.weight_num > 100.0f ? std::clamp(1.0f - (st.weight_num - 650.0f) / 1450.0f, 0.18f, 1.0f) : 0.52f;
+    const float pwr_norm = (st.power_num > 1.0f && st.weight_num > 100.0f) ? std::clamp((st.power_num / st.weight_num) / 0.90f, 0.18f, 1.0f) : p_norm;
+    const float grip_norm = std::clamp((float(st.grip_score) - 850.0f) / 450.0f + (is_racing ? 0.25f : 0.0f), 0.25f, 1.0f);
+    const float trac_norm = (st.drivetrain == "4WD" || st.drivetrain == "MR") ? 0.86f : (st.drivetrain == "FR" ? 0.72f : 0.62f);
+    const std::array<float, 6> vals = {p_norm, pwr_norm, grip_norm, w_norm, trac_norm, t_norm};
+
+    auto hex_pt = [&](int k, float rr) -> SDL_FPoint {
+        const float a = -1.5707963f + float(k) * 1.0471976f;
+        return {cx + std::cos(a) * rr, cy + std::sin(a) * rr};
+    };
+
+    // Outer & inner wireframe hexagons + spokes
+    SDL_SetRenderDrawColor(r, 255, 255, 255, 42);
+    for (float ring : {1.0f, 0.55f}) {
+        for (int k = 0; k < 6; ++k) {
+            const auto a = hex_pt(k, rad * ring);
+            const auto b = hex_pt((k + 1) % 6, rad * ring);
+            SDL_RenderLine(r, a.x, a.y, b.x, b.y);
+        }
+    }
+    SDL_SetRenderDrawColor(r, 255, 255, 255, 24);
+    for (int k = 0; k < 6; ++k) {
+        const auto p = hex_pt(k, rad);
+        SDL_RenderLine(r, cx, cy, p.x, p.y);
+    }
+
+    // Filled radar polygon
+    SDL_Vertex rv[7]{};
+    const SDL_FColor fc{0.78f, 0.84f, 0.94f, 0.36f};
+    rv[0].position = {cx, cy}, rv[0].color = {0.90f, 0.94f, 1.0f, 0.20f};
+    for (int k = 0; k < 6; ++k) {
+        const auto p = hex_pt(k, rad * vals[static_cast<std::size_t>(k)]);
+        rv[k + 1].position = p;
+        rv[k + 1].color = fc;
+    }
+    const int ridx[18] = {0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 1};
+    SDL_RenderGeometry(r, nullptr, rv, 7, ridx, 18);
+    SDL_SetRenderDrawColor(r, 232, 240, 252, 210);
+    for (int k = 0; k < 6; ++k) {
+        const auto& a = rv[k + 1].position;
+        const auto& b = rv[((k + 1) % 6) + 1].position;
+        SDL_RenderLine(r, a.x, a.y, b.x, b.y);
+    }
+
+    // Right: 3 horizontal telemetry slider bars with crisp tick knobs
+    const float sx = cx + rad + 10.0f;
+    const float sw = std::max(24.0f, box.right() - sx);
+    const std::array<float, 3> svals = {pwr_norm, grip_norm, std::clamp((p_norm + t_norm) * 0.5f, 0.18f, 1.0f)};
+    const float step_y = box.h / 3.0f;
+    for (int i = 0; i < 3; ++i) {
+        const float sy = box.y + step_y * (float(i) + 0.5f);
+        ui.fill(sx, sy - 0.9f, sw, 1.8f, Color{255, 255, 255, 36});
+        const float fw = sw * svals[static_cast<std::size_t>(i)];
+        ui.fill(sx, sy - 0.9f, fw, 1.8f, Color{208, 218, 234, 210});
+        ui.fill(sx + fw - 1.2f, sy - 3.2f, 2.2f, 6.4f, Color{248, 250, 255, 245});
+    }
+}
+
+void draw_corner_tri(SDL_Renderer* r, float x, float y, float sz, Color c) {
+    if (!r) return;
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    const SDL_FColor fc{float(c.r) / 255.0f, float(c.g) / 255.0f, float(c.b) / 255.0f, float(c.a) / 255.0f};
+    SDL_Vertex v[3]{};
+    v[0].position = {x, y}, v[0].color = fc;
+    v[1].position = {x + sz, y}, v[1].color = fc;
+    v[2].position = {x, y + sz}, v[2].color = fc;
+    SDL_RenderGeometry(r, nullptr, v, 3, nullptr, 0);
+}
+
+std::string find_maker_logo_vfs(App& app, const std::string& maker_key) {
+    if (maker_key.empty() || !app.vfs()) return {};
+    const std::string mk = to_lower_v5(maker_key);
+    for (const char* dir : {"piece/tuner_logo/", "piece/tuner_logo2/", "piece/maker_logo/"}) {
+        const std::string p = std::string(dir) + mk + ".img";
+        if (app.vfs()->exists(p)) return p;
+    }
+    return {};
+}
+
+CarPageData collect_car_data(Runtime& rt, App& app, LiveWidget& page) {
     CarPageData out;
     out.car_face = page.child("CarFace");
     if (out.car_face) out.current_car_code = out.car_face->data.text("car_code");
     if (out.current_car_code.empty()) {
         out.current_car_code = rt.vm().lookup("ArcadeProject::CarRoot::current_car").as_string();
     }
+    out.maker_key = rt.vm().lookup("ArcadeProject::CarRoot::current_maker").as_string();
 
     if (const auto cs = page.child("CarScroll")) {
         if (const auto nm = cs->child("Name")) out.current_car_name = trim_v5(widget_text_v5(rt, &page, nm.get()));
@@ -818,13 +1137,11 @@ CarPageData collect_car_data(Runtime& rt, LiveWidget& page) {
     }
 
     if (out.car_box) {
-        out.car_sel = std::max(0, out.car_box->index());
         for (const auto& ch : out.car_box->children) {
             if (!ch || !ch->visible()) continue;
             CarThumbItem item;
             item.widget = ch;
             find_image_face(*ch, item.image_path, item.from_disk);
-            // Extract car code from piece/car_mini/<code >.img if present
             const size_t slash = item.image_path.rfind('/');
             if (slash != std::string::npos) {
                 std::string tail = item.image_path.substr(slash + 1);
@@ -832,8 +1149,35 @@ CarPageData collect_car_data(Runtime& rt, LiveWidget& page) {
                 if (dot != std::string::npos) tail.resize(dot);
                 item.car_code = tail;
             }
+            if (item.car_code.empty()) {
+                for (const char* prop : {"code", "car", "car_code"}) {
+                    if (const auto v = ch->find(prop); v && v->value.kind == script::Kind::String && !v->value.as_string().empty()) {
+                        item.car_code = v->value.as_string();
+                        break;
+                    }
+                }
+            }
             item.name = trim_v5(widget_text_v5(rt, &page, ch.get()));
             out.cars.push_back(std::move(item));
+        }
+
+        // Sync car_sel strictly with the live 3D car code first (fixes desynced thumbnail highlight!)
+        int matched = -1;
+        if (!out.current_car_code.empty()) {
+            const std::string cur_low = to_lower_v5(out.current_car_code);
+            for (size_t i = 0; i < out.cars.size(); ++i) {
+                if (!out.cars[i].car_code.empty() && to_lower_v5(out.cars[i].car_code) == cur_low) {
+                    matched = int(i);
+                    break;
+                }
+            }
+        }
+        if (matched >= 0) {
+            out.car_sel = matched;
+        } else if (out.car_box->data.has("focus_index")) {
+            out.car_sel = std::max(0, int(out.car_box->data.number("focus_index")));
+        } else {
+            out.car_sel = std::max(0, out.car_box->index());
         }
         if (!out.cars.empty()) out.car_sel = std::clamp(out.car_sel, 0, int(out.cars.size()) - 1);
     }
@@ -851,8 +1195,10 @@ CarPageData collect_car_data(Runtime& rt, LiveWidget& page) {
         }
     }
 
-    if (out.col_box && out.col_box->visible()) {
-        out.col_sel = std::max(0, out.col_box->index());
+    // Collect paint swatches even before entering color mode so the telemetry livery bar shows the live paint
+    if (out.col_box) {
+        out.col_sel = out.col_box->data.has("focus_index") ? std::max(0, int(out.col_box->data.number("focus_index")))
+                                                           : std::max(0, out.col_box->index());
         for (const auto& ch : out.col_box->children) {
             if (ch && ch->visible()) out.colors.push_back(ch);
         }
@@ -866,7 +1212,7 @@ CarPageData collect_car_data(Runtime& rt, LiveWidget& page) {
         }
     }
 
-    // Detect category badge ("RACING" / "NORMAL") & official car/maker logo images
+    // Detect category badge & official car/maker logo images
     for (const auto& ch : page.children) {
         if (!ch || !ch->visible()) continue;
         const std::string nl = to_lower_v5(ch->name);
@@ -887,15 +1233,37 @@ CarPageData collect_car_data(Runtime& rt, LiveWidget& page) {
             }
         }
     }
+    if (out.maker_logo_path.empty() && !out.maker_key.empty()) {
+        out.maker_logo_path = find_maker_logo_vfs(app, out.maker_key);
+        out.maker_logo_disk = false;
+    }
     if (out.category_label.empty()) {
         const std::string nl = to_lower_v5(out.current_car_name + " " + out.current_car_code);
-        if (nl.find("race") != std::string::npos || nl.find("lm") != std::string::npos || nl.find("gt1") != std::string::npos ||
-            nl.find("gt-one") != std::string::npos || nl.find("jgts") != std::string::npos || nl.find("jgtc") != std::string::npos ||
-            nl.find("rally") != std::string::npos || nl.find("dtm") != std::string::npos || nl.find("fgt") != std::string::npos ||
-            nl.find("formula") != std::string::npos) {
-            out.category_label = "RACING";
+        if (nl.find("gt-one") != std::string::npos || nl.find("ts020") != std::string::npos || nl.find("lmp") != std::string::npos ||
+            nl.find("r89c") != std::string::npos || nl.find("r92cp") != std::string::npos || nl.find("787b") != std::string::npos ||
+            nl.find("88c-v") != std::string::npos || nl.find("c9") != std::string::npos || nl.find("r8_race") != std::string::npos ||
+            nl.find("pescarolo") != std::string::npos || nl.find("bentley_speed") != std::string::npos || nl.find("v12_lmr") != std::string::npos) {
+            out.category_label = "RACING // LMP";
+        } else if (nl.find("race") != std::string::npos || nl.find("lm") != std::string::npos || nl.find("gt1") != std::string::npos ||
+                   nl.find("jgts") != std::string::npos || nl.find("jgtc") != std::string::npos || nl.find("dtm") != std::string::npos) {
+            out.category_label = "RACING // GT";
+        } else if (nl.find("rally") != std::string::npos || nl.find("wrc") != std::string::npos) {
+            out.category_label = "RACING // WRC";
+        } else if (nl.find("fgt") != std::string::npos || nl.find("formula") != std::string::npos) {
+            out.category_label = "RACING // F1";
         } else {
-            out.category_label = "NORMAL";
+            out.category_label = "PRODUCTION";
+        }
+    } else if (out.category_label == "RACING") {
+        const std::string nl = to_lower_v5(out.current_car_name + " " + out.current_car_code);
+        if (nl.find("gt-one") != std::string::npos || nl.find("ts020") != std::string::npos || nl.find("lmp") != std::string::npos ||
+            nl.find("787b") != std::string::npos || nl.find("88c-v") != std::string::npos || nl.find("r89c") != std::string::npos ||
+            nl.find("r92cp") != std::string::npos || nl.find("c9") != std::string::npos || nl.find("pescarolo") != std::string::npos) {
+            out.category_label = "RACING // LMP";
+        } else if (nl.find("rally") != std::string::npos || nl.find("wrc") != std::string::npos) {
+            out.category_label = "RACING // WRC";
+        } else {
+            out.category_label = "RACING // GT";
         }
     }
     return out;
@@ -1575,11 +1943,11 @@ void DspecMenuUi::render_maker(App& app, Runtime& rt, LiveWidget& page, Ui& ui) 
 }
 
 // ============================================================================
-// 2. CarRoot — Opsi 3: Assetto Corsa EVO / ACC Paddock Telemetry
+// 2. CarRoot — Opsi 3: Assetto Corsa EVO / ACC Paddock Telemetry (HD Garage + Real SpecDB Dyno)
 // ============================================================================
 DspecMenuUi::Action DspecMenuUi::update_car(App& app, Runtime& rt, LiveWidget& page, const MenuInput& m, bool keys_on) {
     const bool ready = keys_on && scripts_ready_v5(rt);
-    const CarPageData data = collect_car_data(rt, page);
+    const CarPageData data = collect_car_data(rt, app, page);
 
     for (const PointerInput::Action& a : app.pointer()) {
         if (!ready) continue;
@@ -1588,6 +1956,23 @@ DspecMenuUi::Action DspecMenuUi::update_car(App& app, Runtime& rt, LiveWidget& p
                 if (data.in_color_mode) rt.key(menu::Key::Cancel);
                 else begin_fade_nav(rt, int(menu::Key::Cancel));
                 return Action::None;
+            }
+            if (const gt3r::HitArea* th = car_tab_hits_.at(a.x, a.y)) {
+                if (th->id >= 0 && th->id <= 2) {
+                    car_subtab_ = th->id;
+                    if (audio::AppSound* s = app.sound()) s->menu().play("cursor");
+                    return Action::None;
+                }
+            }
+            if (!data.in_color_mode) {
+                if (car_prev_btn_.w > 0 && car_prev_btn_.contains(a.x, a.y)) {
+                    rt.key(menu::Key::Left);
+                    return Action::None;
+                }
+                if (car_next_btn_.w > 0 && car_next_btn_.contains(a.x, a.y)) {
+                    rt.key(menu::Key::Right);
+                    return Action::None;
+                }
             }
         }
         if (data.in_color_mode) {
@@ -1643,9 +2028,15 @@ DspecMenuUi::Action DspecMenuUi::update_car(App& app, Runtime& rt, LiveWidget& p
     else if (dv < 0) rt.key(menu::Key::Left);
     else if (dv > 0) rt.key(menu::Key::Right);
 
-    if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) {
+    if (m.pressed(PadButton::L1)) {
+        car_subtab_ = (car_subtab_ + 2) % 3;
+        if (audio::AppSound* s = app.sound()) s->menu().play("cursor");
+    } else if (m.pressed(PadButton::R1) || m.pressed(PadButton::Square)) {
+        car_subtab_ = (car_subtab_ + 1) % 3;
+        if (audio::AppSound* s = app.sound()) s->menu().play("cursor");
+    } else if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) {
         rt.key(menu::Key::Accept);
-    } else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square) || m.pressed(PadButton::Circle)) {
+    } else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Circle)) {
         if (data.in_color_mode) rt.key(menu::Key::Cancel);
         else begin_fade_nav(rt, int(menu::Key::Cancel));
     }
@@ -1655,32 +2046,29 @@ DspecMenuUi::Action DspecMenuUi::update_car(App& app, Runtime& rt, LiveWidget& p
 void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, MenuCars* cars, bool dimmed_for_popup) {
     car_hits_.clear();
     color_hits_.clear();
+    car_tab_hits_.clear();
     car_back_btn_ = {};
+    car_prev_btn_ = {};
+    car_next_btn_ = {};
     SDL_Renderer* r = ui.renderer();
     const float W = ui.width(), H = ui.height();
     const UiRect& S = ui.safe();
     const bool touch = app.touch_ui();
+    const dspec::TouchSafeZone sz = dspec::compute_safe_zone(app, ui);
 
-    const CarPageData data = collect_car_data(rt, page);
+    const CarPageData data = collect_car_data(rt, app, page);
+    const ParsedCarStats st = parse_car_stats(tooltip_of(rt, page), app.db(), data.current_car_code);
+    const Tex& pbg = load_tex(paddock_bg_, dspec_art::kPaddockGarageBgPng, dspec_art::kPaddockGarageBgPng_size);
+    const Tex& icons = load_tex(brand_icons_, dspec_art::kBrandCentralIconsPng, dspec_art::kBrandCentralIconsPng_size);
 
-    // 1. AC EVO Dark Technical Paddock Stage + subtle floor grid & overhead studio softbox glow
+    // 1. HD Dark Motorsport Paddock Garage Backdrop (matches Foto 1: LED beams, tire stacks, concrete bay)
     ui.fill(0, 0, W, H, Color{10, 12, 16, 255});
-    dspec::draw_grad_v(r, 0, 0, W, H * 0.58f, Color{18, 22, 30, 255}, Color{10, 12, 16, 255});
-    dspec::draw_grad_v(r, 0, H * 0.58f, W, H * 0.42f, Color{18, 21, 27, 255}, Color{7, 9, 13, 255});
-    // Overhead softbox light strip + subtle floor horizon line
-    ui.fill(W * 0.25f, 34.0f, W * 0.50f, 1.5f, Color{255, 255, 255, 28});
-    ui.fill(0, H * 0.60f, W, 0.8f, Color{255, 255, 255, 24});
-    // Perspective paddock floor grid lines
-    const float hor_y = H * 0.60f;
-    for (int i = -6; i <= 6; ++i) {
-        const float x_top = W * 0.5f + float(i) * 44.0f;
-        const float x_bot = W * 0.5f + float(i) * 104.0f;
-        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(r, 255, 255, 255, 16);
-        SDL_RenderLine(r, x_top, hor_y, x_bot, H);
-    }
+    draw_cover(r, pbg, 0, 0, W, H, 255);
+    // Gentle atmospheric vignette on outer edges so HUD & telemetry stay crisp
+    dspec::draw_grad_v(r, 0, 0, W, 56.0f, Color{6, 8, 12, 165}, Color{6, 8, 12, 0});
+    dspec::draw_grad_v(r, 0, H - 108.0f, W, 108.0f, Color{6, 8, 12, 0}, Color{6, 8, 12, 224});
 
-    // 2. Render REAL LIVE 3D ROTATING SHOWROOM CAR via MenuCars!
+    // 2. Render REAL LIVE 3D ROTATING SHOWROOM CAR + Ground Shadow directly over our HD Paddock Garage!
     if (cars && data.car_face) {
         const float scale = float(Ui::kHeight) / 480.0f;
         const float x0 = (W - 640.0f * scale) * 0.5f;
@@ -1688,127 +2076,315 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
         cars->set_still(false);
         cars->set_page_scale(1.0f);
         cars->set_beside(side);
+        cars->set_hide_stage(true); // Composites car + floor shadow straight onto our HD paddock garage!
         const menu::Rect at = data.car_face->data.rect("geometry").value_or(menu::Rect{0, 0, 640, 480});
         const SDL_FRect dst{x0 + at.x * scale, at.y * scale, at.w * scale, at.h * scale};
         cars->draw(*data.car_face, rt.project(), page.name, at, dst, 1.0f);
     }
 
-    // Subtle dark gradient framing at top & bottom for razor text legibility
-    dspec::draw_grad_v(r, 0, 0, W, 44.0f, Color{7, 9, 13, 215}, Color{7, 9, 13, 0});
-    dspec::draw_grad_v(r, 0, H - 108.0f, W, 108.0f, Color{7, 9, 13, 0}, Color{7, 9, 13, 232});
+    // 3. AC EVO Top Technical Header Bar with Signature Crimson Motorsport Accent Line (Touch-Safe!)
+    constexpr float kTopH = 34.0f;
+    ui.fill(0, 0, W, kTopH, Color{10, 13, 18, 228});
+    dspec::draw_grad_v(r, 0, 0, W, kTopH * 0.5f, Color{255, 255, 255, 10}, Color{255, 255, 255, 0});
+    ui.fill(0, kTopH, W, 1.3f, Color{220, 38, 48, 225});
 
-    // 3. AC EVO Top Technical Header with thin crimson motorsport accent line
-    constexpr float kTopH = 30.0f;
-    ui.fill(0, 0, W, kTopH, Color{10, 12, 17, 224});
-    ui.fill(0, kTopH, W, 1.3f, Color{220, 38, 48, 225}); // Signature AC EVO crimson motorsport accent line!
-    const float edge_pad = touch ? 64.0f : 16.0f;
+    const float hdr_l = touch ? sz.top_left : (S.x + 12.0f);
+    const float hdr_r = touch ? sz.top_right : (S.right() - 12.0f);
 
-    car_back_btn_ = {S.x + edge_pad, 6.0f, 52.0f, 18.0f};
-    draw_aa_fill(r, car_back_btn_.x, car_back_btn_.y, car_back_btn_.w, car_back_btn_.h, 3.5f, Color{255, 255, 255, 16});
-    draw_aa_frame(r, car_back_btn_.x, car_back_btn_.y, car_back_btn_.w, car_back_btn_.h, 3.5f, false, Color{255, 255, 255, 52});
-    ui.text_center_in(car_back_btn_.x, car_back_btn_.w, 10.5f, dspec::tr("< BACK", "< KEMBALI"), Color{228, 234, 245, 240});
-    ui.touch_first(car_back_btn_);
-
-    float title_x = car_back_btn_.right() + 10.0f;
-    if (!data.maker_logo_path.empty()) {
-        if (draw_widget_image(app, rt, page, data.maker_logo_path, data.maker_logo_disk, SDL_FRect{title_x, 5.0f, 28.0f, 20.0f}, false, 255)) {
-            title_x += 34.0f;
-        }
-    }
-    const std::string car_title = !data.current_car_name.empty() ? data.current_car_name : maker_display_name(data.current_car_code);
-    const bool is_racing = (data.category_label.find("RAC") != std::string::npos);
-    const Color cat_bg = is_racing ? Color{216, 36, 46, 242} : Color{42, 134, 214, 235};
-
-    ui.text(title_x, 5.5f, dspec::tr("PADDOCK // CAR SELECT", "PADDOCK // PILIH MOBIL"), Color{154, 166, 184, 220});
-    ui.text(title_x, 16.5f, Ui::clip(to_upper_v5(car_title), std::max(140.0f, W - title_x - 165.0f)), Color{252, 254, 255, 255});
-
-    // Right class badge + counter
-    const float badge_w = 54.0f;
-    const UiRect cat_pill{S.right() - edge_pad - badge_w - 48.0f, 7.0f, badge_w, 16.0f};
-    draw_aa_fill(r, cat_pill.x, cat_pill.y, cat_pill.w, cat_pill.h, 3.0f, cat_bg);
-    ui.text_center_in(cat_pill.x, cat_pill.w, 11.0f, data.category_label.empty() ? "NORMAL" : data.category_label, Color{255, 255, 255, 255});
-
-    if (!data.cars.empty()) {
-        char cbuf[24];
-        std::snprintf(cbuf, sizeof(cbuf), "%02d / %02d", data.car_sel + 1, int(data.cars.size()));
-        ui.text_right(S.right() - edge_pad, 11.0f, cbuf, Color{214, 222, 236, 235});
+    // 3a. Left GT4 D-SPEC Mark + CAR SELECT // GARAGE / PADDOCK
+    float cur_x = hdr_l;
+    {
+        const float gt_w = dspec::font_width(gt3r::FontFace::Title, 15.5f, "GT");
+        dspec::font_draw(ui, gt3r::FontFace::Title, 15.5f, cur_x, 5.5f, "GT", Color{248, 250, 255, 255}, true);
+        dspec::font_draw(ui, gt3r::FontFace::Title, 15.5f, cur_x + gt_w, 5.5f, "4", Color{230, 42, 52, 255}, true);
+        dspec::font_draw(ui, gt3r::FontFace::Title, 6.2f, cur_x + 0.5f, 22.0f, "D-SPEC", Color{196, 206, 222, 225});
+        cur_x += gt_w + dspec::font_width(gt3r::FontFace::Title, 15.5f, "4") + 8.0f;
+        ui.fill(cur_x, 7.0f, 0.8f, 20.0f, Color{255, 255, 255, 42});
+        cur_x += 8.0f;
+        dspec::font_draw(ui, gt3r::FontFace::Title, 6.8f, cur_x, 6.0f,
+                         dspec::tr("CAR SELECT // GARAGE", "PILIH MOBIL // GARASI"), Color{148, 160, 180, 215});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 13.5f, cur_x, 14.5f, "PADDOCK", Color{246, 250, 255, 250});
+        cur_x += std::max(dspec::font_width(gt3r::FontFace::Title, 6.8f, dspec::tr("CAR SELECT // GARAGE", "PILIH MOBIL // GARASI")),
+                          dspec::font_width(gt3r::FontFace::Title, 13.5f, "PADDOCK")) + 14.0f;
     }
 
-    // Optional official model emblem top-left under header
-    if (!data.car_logo_path.empty()) {
-        draw_widget_image(app, rt, page, data.car_logo_path, data.car_logo_disk, SDL_FRect{S.x + edge_pad, 38.0f, 110.0f, 28.0f}, false, 235);
-    }
-
-    // 4. Right Floating AC EVO Telemetry Sheet Card (HP / TORQUE / WEIGHT / DRIVETRAIN + Livery Bar)
-    const ParsedCarStats st = parse_car_stats(tooltip_of(rt, page), app.db(), data.current_car_code);
-    const float tel_w = touch ? 136.0f : 148.0f;
-    const float tel_h = 148.0f;
-    const float tel_x = S.right() - (touch ? (S.w > 700.0f ? 116.0f : 86.0f) : 22.0f) - tel_w;
-    const float tel_y = 42.0f;
-
-    draw_aa_fill(r, tel_x, tel_y, tel_w, tel_h, 4.5f, Color{11, 14, 20, 214});
-    draw_aa_frame(r, tel_x, tel_y, tel_w, tel_h, 4.5f, false, Color{255, 255, 255, 48});
-    // Tiny top-right red telemetry tick
-    ui.fill(tel_x + tel_w - 22.0f, tel_y, 22.0f, 2.0f, Color{226, 44, 54, 240});
-
-    struct TelRow {
-        const char* label;
-        std::string val;
-        float ratio;
-    };
-    const std::array<TelRow, 4> trows = {{
-        {dspec::tr("POWER", "TENAGA"), st.power, std::clamp(st.power_num / 950.0f, 0.08f, 1.0f)},
-        {dspec::tr("TORQUE", "TORSI"), st.torque, std::clamp(st.torque_num / 850.0f, 0.08f, 1.0f)},
-        {dspec::tr("WEIGHT", "BERAT"), st.weight, st.weight_num > 0.0f ? std::clamp(1.0f - (st.weight_num - 500.0f) / 1800.0f, 0.12f, 1.0f) : 0.45f},
-        {dspec::tr("DRIVETRAIN", "PENGGERAK"), st.drivetrain, 1.0f},
+    // 3b. Right Top Status + 3 AC EVO Sub-Tabs (SPECIFICATIONS / CUSTOMIZATION / HISTORY)
+    const int active_subtab = data.in_color_mode ? 1 : car_subtab_;
+    const std::array<const char*, 3> tab_names = {{
+        dspec::tr("SPECIFICATIONS", "SPESIFIKASI"),
+        dspec::tr("CUSTOMIZATION", "WARNA"),
+        dspec::tr("HISTORY", "DETAIL"),
     }};
-    float ty = tel_y + 9.0f;
-    for (int i = 0; i < 4; ++i) {
-        ui.text(tel_x + 9.0f, ty, trows[static_cast<std::size_t>(i)].label, Color{148, 160, 178, 220});
-        ui.text_right(tel_x + tel_w - 9.0f, ty, Ui::clip(trows[static_cast<std::size_t>(i)].val, tel_w - 58.0f), Color{250, 252, 255, 255});
-        if (i < 3) {
-            const float bar_y = ty + 12.0f;
-            const float bar_w = tel_w - 18.0f;
-            ui.fill(tel_x + 9.0f, bar_y, bar_w, 2.5f, Color{255, 255, 255, 28});
-            ui.fill(tel_x + 9.0f, bar_y, bar_w * trows[static_cast<std::size_t>(i)].ratio, 2.5f,
-                    i == 0 ? Color{234, 52, 62, 240} : Color{226, 232, 244, 220});
-            ty += 24.0f;
+    std::array<float, 3> tab_ws{};
+    float tabs_total_w = 0.0f;
+    constexpr float tab_gap = 10.0f;
+    for (int i = 0; i < 3; ++i) {
+        tab_ws[static_cast<std::size_t>(i)] = dspec::font_width(gt3r::FontFace::Title, 8.2f, tab_names[static_cast<std::size_t>(i)]);
+        tabs_total_w += tab_ws[static_cast<std::size_t>(i)] + (i > 0 ? tab_gap : 0.0f);
+    }
+    const float tabs_x0 = hdr_r - tabs_total_w;
+    {
+        // Top-right counter & class status pill above sub-tabs
+        if (!data.cars.empty()) {
+            char cbuf[24];
+            std::snprintf(cbuf, sizeof(cbuf), "%02d / %02d", data.car_sel + 1, int(data.cars.size()));
+            const float cw = dspec::font_width(gt3r::FontFace::Title, 8.6f, cbuf);
+            dspec::font_right(ui, gt3r::FontFace::Title, 8.6f, hdr_r, 5.2f, cbuf, Color{226, 234, 246, 235});
+            // Compact class grade pill (matching "C" + telemetry bar in Foto 1)
+            const char* grade = (data.category_label.find("LMP") != std::string::npos || data.category_label.find("F1") != std::string::npos) ? "S"
+                              : (data.category_label.find("RAC") != std::string::npos ? "R" : "C");
+            const UiRect gp{hdr_r - cw - 20.0f, 4.5f, 13.0f, 11.5f};
+            draw_aa_fill(r, gp.x, gp.y, gp.w, gp.h, 2.0f, Color{234, 238, 246, 232});
+            dspec::font_center_in(ui, gt3r::FontFace::Title, 8.0f, gp.x, gp.w, gp.y + 1.4f, grade, Color{12, 16, 24, 255});
+        }
+
+        // Sub-tabs row with bright crimson active indicator sitting directly on header accent line
+        float tx = tabs_x0;
+        for (int i = 0; i < 3; ++i) {
+            const float tw = tab_ws[static_cast<std::size_t>(i)];
+            const bool act = (active_subtab == i);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 8.2f, tx, 21.5f, tab_names[static_cast<std::size_t>(i)],
+                             act ? Color{250, 252, 255, 255} : Color{144, 156, 176, 210});
+            if (act) {
+                ui.fill(tx - 1.0f, kTopH - 1.2f, tw + 2.0f, 2.8f, Color{236, 46, 56, 255});
+            }
+            const UiRect hit{tx - 4.0f, 18.0f, tw + 8.0f, 16.0f};
+            car_tab_hits_.add(hit, i);
+            ui.touch_first(hit);
+            tx += tw + tab_gap;
+        }
+    }
+
+    // 3c. Center Car Identity: Official Maker Emblem + Maker Name + Big Car Name + Crimson Class Pill
+    const std::string resolved_maker_key = !data.maker_key.empty() ? data.maker_key : st.maker_key;
+    std::string maker_logo = data.maker_logo_path;
+    bool maker_logo_disk = data.maker_logo_disk;
+    if (maker_logo.empty() && !resolved_maker_key.empty()) {
+        maker_logo = find_maker_logo_vfs(app, resolved_maker_key);
+        maker_logo_disk = false;
+    }
+
+    const float center_max_r = tabs_x0 - 12.0f;
+    if (center_max_r > cur_x + 60.0f) {
+        float cx = cur_x;
+        if (!maker_logo.empty()) {
+            if (draw_widget_image(app, rt, page, maker_logo, maker_logo_disk, SDL_FRect{cx, 5.5f, 28.0f, 22.0f}, false, 252)) {
+                cx += 33.0f;
+            }
+        }
+        const std::string maker_up = !resolved_maker_key.empty() ? to_upper_v5(maker_brand_title(resolved_maker_key)) : std::string();
+        std::string car_title = !data.current_car_name.empty() ? to_upper_v5(data.current_car_name) : maker_display_name(data.current_car_code);
+        // Strip redundant leading maker name if we already display maker_up cleanly above it (like Foto 1: TOYOTA / GT-ONE RACE CAR...)
+        if (!maker_up.empty() && car_title.size() > maker_up.size() + 2 &&
+            car_title.compare(0, maker_up.size(), maker_up) == 0 && car_title[maker_up.size()] == ' ') {
+            car_title = trim_v5(car_title.substr(maker_up.size() + 1));
+        }
+
+        const bool is_racing = (data.category_label.find("RAC") != std::string::npos || st.category_id == 1);
+        const std::string cat_txt = data.category_label.empty() ? (is_racing ? "RACING // GT" : "PRODUCTION") : data.category_label;
+        const float cat_w = dspec::font_width(gt3r::FontFace::Title, 7.6f, cat_txt) + 12.0f;
+        const float avail_title = std::max(40.0f, center_max_r - cx - cat_w - 8.0f);
+        const std::string clipped_title = dspec::font_clip(gt3r::FontFace::Title, 13.5f, car_title, avail_title);
+        const float actual_tw = dspec::font_width(gt3r::FontFace::Title, 13.5f, clipped_title);
+
+        if (!maker_up.empty()) {
+            dspec::font_draw(ui, gt3r::FontFace::Title, 7.2f, cx, 6.0f, maker_up, Color{166, 178, 198, 226});
+        }
+        dspec::font_draw(ui, gt3r::FontFace::Title, 13.5f, cx, 14.5f, clipped_title, Color{250, 252, 255, 255}, true);
+
+        const UiRect cat_pill{cx + actual_tw + 7.0f, 16.0f, cat_w, 12.0f};
+        if (cat_pill.right() <= center_max_r + 2.0f) {
+            draw_aa_fill(r, cat_pill.x, cat_pill.y, cat_pill.w, cat_pill.h, 2.5f,
+                         is_racing ? Color{218, 38, 48, 245} : Color{38, 126, 212, 238});
+            dspec::font_center_in(ui, gt3r::FontFace::Title, 7.6f, cat_pill.x, cat_pill.w,
+                                  cat_pill.y + (cat_pill.h - dspec::font_cap(gt3r::FontFace::Title, 7.6f)) * 0.5f,
+                                  cat_txt, Color{255, 255, 255, 255});
+        }
+    }
+
+    // 4. Safe Bottom & Side Geometry (clear of D-Pad, Face Buttons, and R1/START)
+    constexpr float kFootH = 20.0f;
+    const float left_safe = touch ? sz.lower_left : (S.x + 26.0f);
+    const float right_safe = touch ? sz.lower_right : (S.right() - 26.0f);
+    const float strip_h = 56.0f;
+    const float strip_y = H - kFootH - strip_h - 10.0f;
+
+    // 5. Right Floating AC EVO Telemetry Sheet Card (Real SpecDB HP/Nm/KG/Drivetrain + Dyno Curves + Radar + Livery!)
+    const float tel_w = touch ? 142.0f : 156.0f;
+    const float tel_right = touch ? std::min(sz.upper_right, sz.lower_right) : (S.right() - 18.0f);
+    const float tel_x = tel_right - tel_w;
+    const float tel_y = kTopH + 10.0f;
+    const float tel_h = std::min(196.0f, strip_y - tel_y - 10.0f);
+
+    if (tel_h >= 110.0f) {
+        draw_aa_fill(r, tel_x, tel_y, tel_w, tel_h, 5.5f, Color{13, 17, 24, 216});
+        dspec::draw_grad_v(r, tel_x + 1.0f, tel_y + 1.0f, tel_w - 2.0f, tel_h * 0.30f,
+                           Color{255, 255, 255, 10}, Color{255, 255, 255, 0});
+        draw_aa_frame(r, tel_x, tel_y, tel_w, tel_h, 5.5f, false, Color{255, 255, 255, 48});
+        // Signature AC EVO top-right red accent bar
+        ui.fill(tel_x + tel_w - 26.0f, tel_y, 26.0f, 1.8f, Color{226, 44, 54, 240});
+
+        const bool is_racing = (data.category_label.find("RAC") != std::string::npos || st.category_id == 1);
+        const float pad = 9.0f;
+        const float ix = tel_x + pad;
+        const float iw = tel_w - pad * 2.0f;
+
+        if (active_subtab == 2) {
+            // HISTORY / ENGINEERING DETAILS TAB
+            dspec::font_draw(ui, gt3r::FontFace::Title, 9.5f, ix, tel_y + 9.0f,
+                             dspec::tr("ENGINEERING SPECS", "DETAIL TEKNIS"), Color{232, 48, 58, 245});
+            ui.fill(ix, tel_y + 22.0f, iw, 0.7f, Color{255, 255, 255, 28});
+
+            auto fmt_rpm = [](int rpm) -> std::string { return rpm > 500 ? (std::to_string(rpm) + " RPM") : std::string("--"); };
+            std::string pwr_ratio = "--";
+            if (st.power_num > 1.0f && st.weight_num > 100.0f) {
+                char buf[32];
+                std::snprintf(buf, sizeof(buf), "%.2f KG/HP", double(st.weight_num / st.power_num));
+                pwr_ratio = buf;
+            }
+            const std::array<std::pair<const char*, std::string>, 6> rows = {{
+                {dspec::tr("PEAK POWER", "PUNCAK TENAGA"), st.power_rpm > 0 ? fmt_rpm(st.power_rpm) : st.power},
+                {dspec::tr("PEAK TORQUE", "PUNCAK TORSI"), st.torque_rpm > 0 ? fmt_rpm(st.torque_rpm) : st.torque},
+                {dspec::tr("REV LIMIT", "BATAS RPM"), fmt_rpm(st.rev_limit_rpm)},
+                {dspec::tr("WEIGHT BAL", "DISTRIBUSI F/R"), std::to_string(st.front_weight_pct) + "% / " + std::to_string(100 - st.front_weight_pct) + "%"},
+                {dspec::tr("GEARBOX", "TRANSMISI"), st.gears > 0 ? (std::to_string(st.gears) + "-SPEED") : std::string("--")},
+                {dspec::tr("WEIGHT/PWR", "RASIO BOBOT"), pwr_ratio},
+            }};
+            float ry = tel_y + 30.0f;
+            const float step = std::min(22.0f, (tel_h - 68.0f) / 6.0f);
+            for (const auto& [k, v] : rows) {
+                dspec::font_draw(ui, gt3r::FontFace::Title, 7.6f, ix, ry, k, Color{148, 160, 180, 220});
+                dspec::font_right(ui, gt3r::FontFace::Title, 8.8f, ix + iw, ry - 0.5f, v, Color{246, 250, 255, 250});
+                ui.fill(ix, ry + step - 4.0f, iw, 0.5f, Color{255, 255, 255, 18});
+                ry += step;
+            }
+        } else if (active_subtab == 1) {
+            // CUSTOMIZATION / PAINT & LIVERY PREVIEW TAB
+            dspec::font_draw(ui, gt3r::FontFace::Title, 9.5f, ix, tel_y + 9.0f,
+                             dspec::tr("FACTORY PAINTS", "WARNA PABRIKAN"), Color{232, 48, 58, 245});
+            dspec::font_right(ui, gt3r::FontFace::Title, 8.2f, ix + iw, tel_y + 9.5f,
+                              std::to_string(std::max<int>(1, int(data.colors.size()))) + " " + dspec::tr("COLORS", "WARNA"),
+                              Color{186, 198, 218, 225});
+            ui.fill(ix, tel_y + 22.0f, iw, 0.7f, Color{255, 255, 255, 28});
+
+            if (!data.colors.empty()) {
+                constexpr int kSwCols = 4;
+                const float sg = 5.0f;
+                const float sw = (iw - sg * float(kSwCols - 1)) / float(kSwCols);
+                const float sh = 18.0f;
+                const int max_show = std::min<int>(int(data.colors.size()), 16);
+                for (int i = 0; i < max_show; ++i) {
+                    const int r_i = i / kSwCols;
+                    const int c_i = i % kSwCols;
+                    const float sy = tel_y + 30.0f + float(r_i) * (sh + sg);
+                    if (sy + sh > tel_y + tel_h - 38.0f) break;
+                    const UiRect sr{ix + float(c_i) * (sw + sg), sy, sw, sh};
+                    if (const LiveWidget* chip = find_first_type(*data.colors[static_cast<std::size_t>(i)], "ColorChipFace")) {
+                        draw_gt_color_chip(ui, *chip, sr);
+                    } else {
+                        ui.fill(sr.x, sr.y, sr.w, sr.h, Color{150, 160, 178, 235});
+                    }
+                    const bool cur = (i == data.col_sel);
+                    ui.frame(sr.x, sr.y, sr.w, sr.h, cur ? Color{255, 255, 255, 250} : Color{255, 255, 255, 62});
+                }
+            } else {
+                dspec::font_draw(ui, gt3r::FontFace::Body, 8.2f, ix, tel_y + 34.0f,
+                                 dspec::tr("Press X to select paint", "Tekan X untuk pilih warna"), Color{206, 214, 230, 226});
+            }
         } else {
-            ty += 20.0f;
+            // SPECIFICATIONS TAB (Exact AC EVO Paddock layout matching Foto 1!)
+            const float row_h = (tel_h - 56.0f) / 5.0f; // 4 stat rows + 1 radar/slider row, leaving 50px at bottom for Livery strip
+            const float graph_w = iw * 0.42f;
+            const float graph_x = ix + iw - graph_w;
+
+            auto draw_big_metric = [&](float y, const std::string& num, const char* unit, float num_em) {
+                const float nw = dspec::font_width(gt3r::FontFace::Title, num_em, num);
+                dspec::font_draw(ui, gt3r::FontFace::Title, num_em, ix, y, num, Color{250, 252, 255, 255});
+                dspec::font_draw(ui, gt3r::FontFace::Title, 8.5f, ix + nw + 3.0f, y + (num_em - 8.5f) * 0.65f, unit, Color{166, 178, 198, 226});
+            };
+
+            float ry = tel_y + 8.0f;
+            // Row 1: 764 HP + 12-Bar Dyno Equalizer
+            const std::string hp_num = (st.power_num > 1.0f) ? std::to_string(int(std::lround(st.power_num))) : "--";
+            draw_big_metric(ry + 1.0f, hp_num, "HP", 16.5f);
+            draw_power_bars_ac(r, UiRect{graph_x, ry + 1.5f, graph_w, std::max(14.0f, row_h - 8.0f)}, st.power_bars);
+            ry += row_h;
+            ui.fill(ix, ry - 2.5f, iw, 0.6f, Color{255, 255, 255, 24});
+
+            // Row 2: 720 Nm + Smooth Torque Curve
+            const std::string tq_num = (st.torque_num > 1.0f) ? std::to_string(int(std::lround(st.torque_num))) : "--";
+            draw_big_metric(ry + 1.0f, tq_num, "Nm", 15.0f);
+            draw_torque_curve_ac(r, UiRect{graph_x, ry + 1.5f, graph_w, std::max(14.0f, row_h - 8.0f)}, st.torque_pts);
+            ry += row_h;
+            ui.fill(ix, ry - 2.5f, iw, 0.6f, Color{255, 255, 255, 24});
+
+            // Row 3: 900 KG + Weight Balance Schematic
+            const std::string wt_num = (st.weight_num > 100.0f) ? std::to_string(int(std::lround(st.weight_num))) : "--";
+            draw_big_metric(ry + 1.0f, wt_num, "KG", 15.0f);
+            draw_weight_schematic_ac(ui, UiRect{graph_x, ry + 1.5f, graph_w, std::max(14.0f, row_h - 6.0f)}, st.front_weight_pct);
+            ry += row_h;
+            ui.fill(ix, ry - 2.5f, iw, 0.6f, Color{255, 255, 255, 24});
+
+            // Row 4: MR DRIVETRAIN + 4-Wheel Drivetrain Diagram
+            dspec::font_draw(ui, gt3r::FontFace::Title, 15.0f, ix, ry, st.drivetrain, Color{250, 252, 255, 255});
+            dspec::font_draw(ui, gt3r::FontFace::Title, 6.4f, ix, ry + 15.5f,
+                             dspec::tr("DRIVETRAIN", "PENGGERAK"), Color{144, 158, 178, 215});
+            draw_drivetrain_diagram_ac(ui, UiRect{graph_x, ry + 1.0f, graph_w, std::max(16.0f, row_h - 5.0f)}, st.drivetrain);
+            ry += row_h;
+            ui.fill(ix, ry - 2.0f, iw, 0.6f, Color{255, 255, 255, 24});
+
+            // Row 5: Hexagon Performance Radar + 3 Horizontal Telemetry Sliders
+            draw_perf_radar_and_sliders(r, ui, UiRect{ix, ry + 1.0f, iw, std::max(22.0f, row_h + 4.0f)}, st, is_racing);
         }
+
+        // Bottom of Telemetry Card: Livery / Paint Swatch Bar + Livery Label (matching Foto 1!)
+        const float liv_y = tel_y + tel_h - 32.0f;
+        ui.fill(ix, liv_y, iw, 0.6f, Color{255, 255, 255, 26});
+        const UiRect bar_r{ix, liv_y + 5.5f, iw, 9.0f};
+        bool drew_chip = false;
+        if (!data.colors.empty() && data.col_sel >= 0 && data.col_sel < int(data.colors.size())) {
+            const auto& active_col = data.colors[static_cast<std::size_t>(data.col_sel)];
+            if (const LiveWidget* chip = find_first_type(*active_col, "ColorChipFace")) {
+                draw_gt_color_chip(ui, *chip, bar_r);
+                drew_chip = true;
+            }
+        }
+        if (!drew_chip) {
+            // Sleek motorsport tri-stripe fallback bar (red / white / carbon)
+            const float w3 = bar_r.w / 3.0f;
+            ui.fill(bar_r.x, bar_r.y, w3, bar_r.h, is_racing ? Color{218, 38, 48, 240} : Color{42, 134, 214, 235});
+            ui.fill(bar_r.x + w3, bar_r.y, w3, bar_r.h, Color{240, 244, 250, 242});
+            ui.fill(bar_r.x + w3 * 2.0f, bar_r.y, bar_r.w - w3 * 2.0f, bar_r.h, Color{34, 40, 52, 235});
+        }
+        ui.frame(bar_r.x, bar_r.y, bar_r.w, bar_r.h, Color{255, 255, 255, 58});
+
+        std::string liv_lbl = !data.current_col_name.empty()
+                                  ? ("LIVERY: " + to_upper_v5(data.current_col_name))
+                                  : dspec::tr("LIVERY: PRESS X TO SELECT", "WARNA: TEKAN X PILIH");
+        dspec::font_draw(ui, gt3r::FontFace::Title, 7.2f, ix, bar_r.bottom() + 4.5f,
+                         dspec::font_clip(gt3r::FontFace::Title, 7.2f, liv_lbl, iw), Color{186, 198, 218, 226});
     }
 
-    // Paint livery strip inside bottom of telemetry sheet
-    ui.fill(tel_x + 9.0f, ty + 2.0f, tel_w - 18.0f, 0.7f, Color{255, 255, 255, 28});
-    ui.text(tel_x + 9.0f, ty + 7.0f, dspec::tr("PAINT / LIVERY", "WARNA / LIVERY"), Color{148, 160, 178, 215});
-    if (!data.colors.empty() && data.col_sel >= 0 && data.col_sel < int(data.colors.size())) {
-        const auto& active_col = data.colors[static_cast<std::size_t>(data.col_sel)];
-        if (const LiveWidget* chip = find_first_type(*active_col, "ColorChipFace")) {
-            draw_gt_color_chip(ui, *chip, UiRect{tel_x + 9.0f, ty + 18.0f, tel_w - 18.0f, 8.0f});
-        }
-        ui.text(tel_x + 9.0f, ty + 29.0f, Ui::clip(data.current_col_name, tel_w - 18.0f), Color{224, 232, 244, 232});
-    } else {
-        ui.text(tel_x + 9.0f, ty + 20.0f, dspec::tr("Press X to pick color", "Tekan X pilih warna"), Color{186, 196, 212, 200});
-    }
-
-    // 5. Bottom Strip: either Car Thumbnail Filmstrip OR Paint Swatch Picker (safe between D-Pad & face buttons)
-    const float safe_strip_w = touch ? (S.w > 700.0f ? (S.w - 252.0f) : (S.w - 186.0f)) : (S.w - 56.0f);
-    constexpr float kFootH = 18.0f;
+    // 6. Bottom Strip: Paint Swatch Picker (in color mode) OR Centered AC EVO Car Filmstrip Carousel
+    const float strip_avail_w = std::max(180.0f, right_safe - left_safe);
 
     if (data.in_color_mode && !data.colors.empty()) {
-        // Modern Paint Swatch Picker Bar
-        const float bar_h = 54.0f;
-        const float bar_w = std::min(safe_strip_w, 420.0f);
-        const float bx = (W - bar_w) * 0.5f;
+        const float bar_h = 56.0f;
+        const float bar_w = std::min(strip_avail_w, 440.0f);
+        const float bx = left_safe + (strip_avail_w - bar_w) * 0.5f;
         const float by = H - kFootH - bar_h - 10.0f;
-        draw_aa_fill(r, bx, by, bar_w, bar_h, 5.0f, Color{12, 15, 22, 226});
-        draw_aa_frame(r, bx, by, bar_w, bar_h, 5.0f, false, Color{255, 255, 255, 58});
+        draw_aa_fill(r, bx, by, bar_w, bar_h, 5.5f, Color{12, 16, 24, 228});
+        draw_aa_frame(r, bx, by, bar_w, bar_h, 5.5f, false, Color{255, 255, 255, 58});
+        ui.fill(bx, by, 32.0f, 1.8f, Color{226, 44, 54, 245});
 
-        ui.text(bx + 12.0f, by + 7.0f, dspec::tr("SELECT PAINT COLOR", "PILIH WARNA CAT"), Color{234, 52, 62, 245});
-        ui.text_right(bx + bar_w - 12.0f, by + 7.0f, Ui::clip(data.current_col_name, bar_w * 0.58f), Color{248, 250, 255, 255});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 9.2f, bx + 12.0f, by + 6.5f,
+                         dspec::tr("SELECT PAINT / LIVERY", "PILIH WARNA / LIVERY"), Color{234, 52, 62, 245});
+        dspec::font_right(ui, gt3r::FontFace::Title, 9.2f, bx + bar_w - 12.0f, by + 6.5f,
+                          dspec::font_clip(gt3r::FontFace::Title, 9.2f, to_upper_v5(data.current_col_name), bar_w * 0.55f),
+                          Color{248, 250, 255, 255});
 
         const int nc = int(data.colors.size());
-        const int vis_c = std::min(nc, 12);
+        const int vis_c = std::min(nc, touch ? 9 : 12);
         const int first_c = (nc > vis_c) ? std::clamp(data.col_sel - vis_c / 2, 0, nc - vis_c) : 0;
         const float sw = 24.0f, sh = 20.0f, sg = 6.0f;
         const float tot_sw = float(vis_c) * sw + float(std::max(0, vis_c - 1)) * sg;
@@ -1833,57 +2409,112 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
             sx += sw + sg;
         }
     } else if (!data.cars.empty()) {
-        // AC EVO Bottom Car Thumbnail Filmstrip (up to 7 cards)
+        // AC EVO Bottom Car Thumbnail Filmstrip (up to 7 cards desktop / 5-6 touch, synced & centered on active car!)
         const int nc = int(data.cars.size());
-        const int vis_n = std::min(touch ? 5 : 7, nc);
+        const int max_vis = touch ? (strip_avail_w > 460.0f ? 6 : 5) : 7;
+        const int vis_n = std::min(max_vis, nc);
+        const float arrow_pad = 16.0f;
+        const float usable_w = std::max(140.0f, strip_avail_w - arrow_pad * 2.0f);
         const float cgap = 6.5f;
-        const float cw = std::min(92.0f, (safe_strip_w - cgap * float(std::max(0, vis_n - 1))) / float(std::max(1, vis_n)));
-        const float ch = 54.0f;
+        const float cw = std::min(88.0f, (usable_w - cgap * float(std::max(0, vis_n - 1))) / float(std::max(1, vis_n)));
+        const float ch = strip_h;
         const float tot_w = float(vis_n) * cw + float(std::max(0, vis_n - 1)) * cgap;
-        const float cx0 = (W - tot_w) * 0.5f;
-        const float cy0 = H - kFootH - ch - 10.0f;
+        const float cx0 = left_safe + (strip_avail_w - tot_w) * 0.5f;
+        const float cy0 = strip_y;
         const int first_i = (nc > vis_n) ? std::clamp(data.car_sel - vis_n / 2, 0, nc - vis_n) : 0;
 
-        draw_chevron_l(r, cx0 - 10.0f, cy0 + ch * 0.5f, 4.5f, Color{200, 210, 224, 180});
-        draw_chevron_r(r, cx0 + tot_w + 10.0f, cy0 + ch * 0.5f, 4.5f, Color{200, 210, 224, 180});
+        // Clickable left / right carousel chevrons
+        draw_chevron_l(r, cx0 - 9.5f, cy0 + ch * 0.5f, 4.5f, Color{216, 224, 238, 210});
+        draw_chevron_r(r, cx0 + tot_w + 9.5f, cy0 + ch * 0.5f, 4.5f, Color{216, 224, 238, 210});
+        car_prev_btn_ = {cx0 - 18.0f, cy0, 18.0f, ch};
+        car_next_btn_ = {cx0 + tot_w, cy0, 18.0f, ch};
+        ui.touch_first(car_prev_btn_);
+        ui.touch_first(car_next_btn_);
 
         for (int k = 0; k < vis_n && first_i + k < nc; ++k) {
             const int idx = first_i + k;
             const bool is_sel = (idx == data.car_sel);
             const auto& ci = data.cars[static_cast<std::size_t>(idx)];
-            const float lift = is_sel ? 3.5f : 0.0f;
+            const float lift = is_sel ? 4.0f : 0.0f;
             const UiRect card{cx0 + float(k) * (cw + cgap), cy0 - lift, cw, ch + lift};
 
-            draw_aa_fill(r, card.x, card.y, card.w, card.h, 3.5f,
-                         is_sel ? Color{30, 36, 48, 240} : Color{14, 18, 26, 212});
-            const SDL_FRect img_r{card.x + 4.0f, card.y + 4.0f, card.w - 8.0f, card.h - 16.0f};
+            if (is_sel) {
+                // Signature AC EVO crimson outer glow + bright white card frame + top-left red corner triangle
+                draw_aa_frame(r, card.x - 2.6f, card.y - 2.6f, card.w + 5.2f, card.h + 5.2f, 6.5f, true, Color{226, 44, 54, 62});
+                draw_aa_frame(r, card.x - 1.3f, card.y - 1.3f, card.w + 2.6f, card.h + 2.6f, 5.5f, true, Color{234, 54, 62, 138});
+                draw_aa_fill(r, card.x, card.y, card.w, card.h, 4.5f, Color{36, 42, 54, 236});
+                dspec::draw_grad_v(r, card.x + 1.0f, card.y + 1.0f, card.w - 2.0f, card.h * 0.50f,
+                                   Color{255, 255, 255, 28}, Color{255, 255, 255, 0});
+            } else {
+                draw_aa_fill(r, card.x, card.y, card.w, card.h, 4.5f, Color{16, 20, 28, 204});
+            }
+
+            const SDL_FRect img_r{card.x + 4.0f, card.y + 4.0f, card.w - 8.0f, card.h - (is_sel ? 14.0f : 8.0f)};
             draw_car_thumb(app, rt, page, ci.car_code, ci.image_path, ci.from_disk, img_r);
 
             if (is_sel) {
-                draw_aa_frame(r, card.x - 1.0f, card.y - 1.0f, card.w + 2.0f, card.h + 2.0f, 3.5f, true, Color{250, 252, 255, 252});
-                // AC EVO crimson corner accent + SELECTED pill
-                ui.fill(card.x + 1.0f, card.y + 1.0f, 14.0f, 2.2f, Color{230, 44, 54, 250});
-                const UiRect tag{card.right() - 40.0f, card.bottom() - 10.5f, 37.0f, 9.0f};
-                draw_aa_fill(r, tag.x, tag.y, tag.w, tag.h, 2.0f, Color{246, 248, 252, 245});
-                ui.text_center_in(tag.x, tag.w, tag.y + 1.2f, dspec::tr("ACTIVE", "AKTIF"), Color{12, 16, 24, 255});
+                draw_corner_tri(r, card.x + 1.0f, card.y + 1.0f, 10.5f, Color{226, 44, 54, 248});
+                draw_aa_frame(r, card.x, card.y, card.w, card.h, 4.5f, true, Color{248, 250, 255, 252});
+                const std::string tag_txt = dspec::tr("SELECTED", "TERPILIH");
+                const float tw = std::min(card.w - 8.0f, dspec::font_width(gt3r::FontFace::Title, 7.2f, tag_txt) + 10.0f);
+                const UiRect tag{card.right() - tw - 3.0f, card.bottom() - 11.5f, tw, 9.5f};
+                draw_aa_fill(r, tag.x, tag.y, tag.w, tag.h, 2.0f, Color{246, 248, 252, 248});
+                dspec::font_center_in(ui, gt3r::FontFace::Title, 7.2f, tag.x, tag.w,
+                                      tag.y + (tag.h - dspec::font_cap(gt3r::FontFace::Title, 7.2f)) * 0.5f,
+                                      tag_txt, Color{12, 16, 24, 255});
             } else {
-                draw_aa_frame(r, card.x, card.y, card.w, card.h, 3.5f, false, Color{255, 255, 255, 42});
+                draw_aa_frame(r, card.x, card.y, card.w, card.h, 4.5f, false, Color{255, 255, 255, 42});
             }
             car_hits_.add(card, idx);
             ui.touch_first(card);
         }
     }
 
-    // 6. Footer Bar
+    // 7. Bottom Footer Bar with Colored PlayStation Icons (matching Foto 1!)
     if (!dimmed_for_popup) {
-        ui.fill(0, H - kFootH, W, kFootH, Color{9, 11, 16, 228});
-        ui.fill(0, H - kFootH, W, 0.8f, Color{255, 255, 255, 32});
-        const std::string foot = data.in_color_mode
-            ? dspec::tr("{Cross} CONFIRM PAINT     {Triangle} BACK TO CARS     {Left/Right} CHANGE COLOR",
-                        "{Cross} PILIH WARNA     {Triangle} KEMBALI KE MOBIL     {Left/Right} GANTI WARNA")
-            : dspec::tr("{Cross} SELECT CAR     {Triangle} BACK TO DEALERS     {Left/Right} BROWSE CARS",
-                        "{Cross} PILIH MOBIL     {Triangle} KEMBALI KE PABRIKAN     {Left/Right} GESER MOBIL");
-        ui.text_center(H - kFootH + 5.0f, foot, Color{234, 238, 248, 240});
+        const float foot_y = H - kFootH;
+        ui.fill(0, foot_y, W, kFootH, Color{9, 11, 16, 232});
+        ui.fill(0, foot_y, W, 0.8f, Color{255, 255, 255, 34});
+
+        const std::string lbl_ok = data.in_color_mode ? dspec::tr("CONFIRM PAINT", "PILIH WARNA") : dspec::tr("CONFIRM", "PILIH MOBIL");
+        const std::string lbl_back = data.in_color_mode ? dspec::tr("BACK TO CARS", "KEMBALI") : dspec::tr("BACK", "KEMBALI");
+        const std::string lbl_tab = dspec::tr("TELEMETRY TAB", "GANTI TAB");
+
+        constexpr float p_ico = 11.0f;
+        const float py_ico = foot_y + (kFootH - p_ico) * 0.5f;
+        const float py_txt = foot_y + (kFootH - dspec::font_cap(gt3r::FontFace::Title, 8.8f)) * 0.5f;
+
+        const float w_ok = p_ico + 4.0f + dspec::font_width(gt3r::FontFace::Title, 8.8f, lbl_ok);
+        const float w_back = p_ico + 4.0f + dspec::font_width(gt3r::FontFace::Title, 8.8f, lbl_back);
+        const float w_tab = p_ico + 4.0f + dspec::font_width(gt3r::FontFace::Title, 8.8f, lbl_tab);
+
+        if (touch) {
+            // Centered strictly inside safe bottom zone on touch phones (clear of D-Pad & Face Buttons)
+            const float gap = 14.0f;
+            const float tot = w_ok + gap + w_back;
+            float px = left_safe + (strip_avail_w - tot) * 0.5f;
+            draw_brand_icon(r, icons.tex, 1, 2, SDL_FRect{px, py_ico, p_ico, p_ico}, 255);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 8.8f, px + p_ico + 4.0f, py_txt, lbl_ok, Color{234, 240, 250, 245});
+            px += w_ok + gap;
+            draw_brand_icon(r, icons.tex, 2, 2, SDL_FRect{px, py_ico, p_ico, p_ico}, 255);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 8.8f, px + p_ico + 4.0f, py_txt, lbl_back, Color{234, 240, 250, 245});
+            car_back_btn_ = {px - 6.0f, foot_y, w_back + 12.0f, kFootH};
+            ui.touch_first(car_back_btn_);
+        } else {
+            // Split left/right layout matching Foto 1 on desktop / gamepad
+            float px = S.x + 16.0f;
+            draw_brand_icon(r, icons.tex, 1, 2, SDL_FRect{px, py_ico, p_ico, p_ico}, 255);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 8.8f, px + p_ico + 4.0f, py_txt, lbl_ok, Color{234, 240, 250, 245});
+            px += w_ok + 16.0f;
+            draw_brand_icon(r, icons.tex, 2, 2, SDL_FRect{px, py_ico, p_ico, p_ico}, 255);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 8.8f, px + p_ico + 4.0f, py_txt, lbl_back, Color{234, 240, 250, 245});
+            car_back_btn_ = {px - 6.0f, foot_y, w_back + 12.0f, kFootH};
+            ui.touch_first(car_back_btn_);
+
+            const float rx = S.right() - 16.0f - w_tab;
+            draw_brand_icon(r, icons.tex, 4, 2, SDL_FRect{rx, py_ico, p_ico, p_ico}, 255);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 8.8f, rx + p_ico + 4.0f, py_txt, lbl_tab, Color{216, 224, 238, 235});
+        }
     } else {
         // Dim showroom softly behind centered Driving Options modal
         ui.fill(0, 0, W, H, Color{4, 6, 10, 156});

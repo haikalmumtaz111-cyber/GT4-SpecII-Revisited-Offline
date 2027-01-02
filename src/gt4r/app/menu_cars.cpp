@@ -167,6 +167,7 @@ void MenuCars::begin_frame(u64 frame, u64 motion_frame) {
     }
     frame_ = frame, motion_frame_ = motion_frame, ++shown_;
     fading_now_ = false;
+    hide_stage_ = false;
     for (auto& [w, f] : faces_) f.seen = false;
 }
 
@@ -923,7 +924,7 @@ void MenuCars::draw(const menu::LiveWidget& face, menu::Project* project, const 
         // (The stage stands there while a car loads.)
         Mat4 view, proj;
         Vec3 eye;
-        if (s.advanced && !stage_.empty() && stage_camera(s.view, view, proj, eye))
+        if (!hide_stage_ && s.advanced && !stage_.empty() && stage_camera(s.view, view, proj, eye))
             draw_backdrops(backdrops(), view, proj, eye, menu_face3d::on_screen(page_part(), at, dst), opacity);
         return;
     }
@@ -1124,7 +1125,7 @@ void MenuCars::draw(const menu::LiveWidget& face, menu::Project* project, const 
     SDL_GPUCommandBuffer* stage_cmd =
         s.advanced && !stage_.empty() && app_.gpu() ? SDL_AcquireGPUCommandBuffer(app_.gpu()->device()) : nullptr;
     const bool backdrop_drawn =
-        s.advanced && !stage_.empty() && draw_backdrops(backdrops(), view, proj, eye, page_rect, opacity, stage_cmd);
+        !hide_stage_ && s.advanced && !stage_.empty() && draw_backdrops(backdrops(), view, proj, eye, page_rect, opacity, stage_cmd);
     const bool backdrop_pending = backdrop_drawn && stage_cmd; // (composited below, after stage_cmd is submitted)
     // The page's other models (loadModelSet: a mechanic, a shadow), moved by their motions.
     std::vector<render::DrawItem> sets;
