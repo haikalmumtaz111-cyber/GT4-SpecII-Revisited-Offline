@@ -163,12 +163,14 @@ set(GT4R_DSPEC_ART_FILES
   ${GT4R_DSPEC_ART_DIR}/card_timetrial.png
   ${GT4R_DSPEC_ART_DIR}/card_2p.png
   ${GT4R_DSPEC_ART_DIR}/card_online.png
-  ${GT4R_DSPEC_ART_DIR}/category_bg.png)
+  ${GT4R_DSPEC_ART_DIR}/category_bg.png
+  ${GT4R_DSPEC_ART_DIR}/world_map_bg.png
+  ${GT4R_DSPEC_ART_DIR}/brand_central_icons.png)
 set(GT4R_DSPEC_ART_SRC ${CMAKE_BINARY_DIR}/generated/dspec_art_data.cpp)
 list(JOIN GT4R_DSPEC_ART_FILES "|" _dspec_art_files)
 add_custom_command(OUTPUT ${GT4R_DSPEC_ART_SRC}
   COMMAND ${CMAKE_COMMAND} -DOUT=${GT4R_DSPEC_ART_SRC} -DNAMESPACE=gt4r::dspec_art
-          -DNAMES=kTitleBgPng|kGt4LogoPng|kArcadeBgPng|kCardGaragePng|kCardSinglePng|kCardTimeTrialPng|kCard2PPng|kCardOnlinePng|kCategoryBgPng
+          -DNAMES=kTitleBgPng|kGt4LogoPng|kArcadeBgPng|kCardGaragePng|kCardSinglePng|kCardTimeTrialPng|kCard2PPng|kCardOnlinePng|kCategoryBgPng|kWorldMapBgPng|kBrandCentralIconsPng
           -DFILES=${_dspec_art_files} -P ${GT3R_DIR}/cmake/EmbedFiles.cmake
   DEPENDS ${GT4R_DSPEC_ART_FILES} ${GT3R_DIR}/cmake/EmbedFiles.cmake
   COMMENT "Embedding D-Spec 7 HD menu art"

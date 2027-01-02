@@ -400,6 +400,8 @@ void DspecMenuUi::release_textures() {
     drop(card_2p_);
     drop(card_online_);
     drop(category_bg_);
+    drop(world_map_bg_);
+    drop(brand_icons_);
     if (aa_fill_tex_) SDL_DestroyTexture(aa_fill_tex_), aa_fill_tex_ = nullptr;
     if (aa_ring_thin_tex_) SDL_DestroyTexture(aa_ring_thin_tex_), aa_ring_thin_tex_ = nullptr;
     if (aa_ring_bold_tex_) SDL_DestroyTexture(aa_ring_bold_tex_), aa_ring_bold_tex_ = nullptr;
@@ -1357,6 +1359,8 @@ DspecMenuUi::Action DspecMenuUi::update(App& app, Runtime& rt, const MenuInput& 
             cat_sel_ = 0;
             for (int s = 0; s < 4; ++s)
                 if (foc && wings[static_cast<std::size_t>(s)] == foc) cat_sel_ = s;
+        } else if (kind == PageKind::MakerRoot) {
+            maker_auto_focused_ = false;
         }
     }
 

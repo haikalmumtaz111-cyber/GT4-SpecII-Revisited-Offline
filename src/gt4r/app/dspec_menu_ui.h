@@ -220,6 +220,8 @@ private:
     Tex card_2p_{};
     Tex card_online_{};
     Tex category_bg_{};
+    Tex world_map_bg_{};
+    Tex brand_icons_{};
 
     // Pre-baked 128x128 analytical SDF rounded-rect textures for silky anti-aliased curves
     SDL_Texture* aa_fill_tex_ = nullptr;
@@ -272,6 +274,8 @@ private:
     gt3r::UiRect maker_back_btn_{};
     int maker_country_filter_ = -1; // -1 = ALL countries
     int maker_scroll_row_ = 0;
+    int maker_country_scroll_ = 0;
+    bool maker_auto_focused_ = false;
 
     gt3r::HitList car_hits_;
     gt3r::HitList color_hits_;

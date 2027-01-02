@@ -36,6 +36,10 @@ extern const unsigned char kCardSinglePng[];
 extern const std::size_t kCardSinglePng_size;
 extern const unsigned char kCard2PPng[];
 extern const std::size_t kCard2PPng_size;
+extern const unsigned char kWorldMapBgPng[];
+extern const std::size_t kWorldMapBgPng_size;
+extern const unsigned char kBrandCentralIconsPng[];
+extern const std::size_t kBrandCentralIconsPng_size;
 } // namespace dspec_art
 
 namespace {
@@ -364,7 +368,7 @@ ParsedCarStats parse_car_stats(const std::string& tip, db::SpecDb* db, const std
 }
 
 // ============================================================================
-// MakerRoot data collection helper (GT7 Brand Central — Opsi 1)
+// MakerRoot data collection & Brand Central helpers (GT7 Brand Central — Opsi 1)
 // ============================================================================
 struct MakerItem {
     std::shared_ptr<LiveWidget> widget;
@@ -374,6 +378,7 @@ struct MakerItem {
     float orig_x = 0.0f;
     float orig_y = 0.0f;
     int country_idx = 0;
+    int car_count = -1;
 };
 
 struct MakerCountry {
@@ -389,25 +394,245 @@ struct MakerPageData {
     std::vector<MakerItem> makers;
 };
 
+std::string normalize_country_code(const std::string& raw) {
+    const std::string low = to_lower_v5(raw);
+    if (low == "all" || low.empty()) return {};
+    if (low == "us" || low == "usa" || low.find("america") != std::string::npos || low.find("usa") != std::string::npos) return "USA";
+    if (low == "jp" || low == "jpn" || low.find("japan") != std::string::npos) return "JPN";
+    if (low == "it" || low == "ita" || low.find("italy") != std::string::npos) return "ITA";
+    if (low == "de" || low == "ger" || low.find("germany") != std::string::npos || low.find("ger") != std::string::npos) return "GER";
+    if (low == "gb" || low == "uk" || low == "gbr" || low.find("britain") != std::string::npos || low.find("england") != std::string::npos) return "GBR";
+    if (low == "fr" || low == "fra" || low.find("france") != std::string::npos) return "FRA";
+    if (low == "au" || low == "aus" || low.find("australia") != std::string::npos) return "AUS";
+    if (low == "kr" || low == "kor" || low.find("korea") != std::string::npos) return "KOR";
+    if (low == "se" || low == "swe" || low.find("sweden") != std::string::npos) return "SWE";
+    if (low == "es" || low == "esp" || low.find("spain") != std::string::npos) return "ESP";
+    if (low == "nl" || low == "ned" || low.find("hol") != std::string::npos || low.find("nether") != std::string::npos) return "NED";
+    if (low == "be" || low == "bel" || low.find("belg") != std::string::npos) return "BEL";
+    if (low == "ch" || low == "che" || low.find("switz") != std::string::npos) return "CHE";
+    if (low == "at" || low == "aut" || low.find("austria") != std::string::npos) return "AUT";
+    if (low == "ca" || low == "can" || low.find("canada") != std::string::npos) return "CAN";
+    return {};
+}
+
 std::string country_code_from_flag(const std::string& path, int fallback_idx) {
-    const std::string low = to_lower_v5(path);
-    if (low.find("us") != std::string::npos || low.find("america") != std::string::npos) return "USA";
-    if (low.find("jp") != std::string::npos || low.find("japan") != std::string::npos) return "JPN";
-    if (low.find("fr") != std::string::npos || low.find("france") != std::string::npos) return "FRA";
-    if (low.find("de") != std::string::npos || low.find("ger") != std::string::npos) return "GER";
-    if (low.find("it") != std::string::npos || low.find("italy") != std::string::npos) return "ITA";
-    if (low.find("gb") != std::string::npos || low.find("uk") != std::string::npos) return "GBR";
-    if (low.find("au") != std::string::npos) return "AUS";
-    if (low.find("kr") != std::string::npos || low.find("kor") != std::string::npos) return "KOR";
-    if (low.find("se") != std::string::npos || low.find("swe") != std::string::npos) return "SWE";
-    if (low.find("es") != std::string::npos || low.find("spa") != std::string::npos) return "ESP";
-    if (low.find("nl") != std::string::npos || low.find("hol") != std::string::npos) return "NED";
-    if (low.find("be") != std::string::npos || low.find("bel") != std::string::npos) return "BEL";
-    static const char* kFallback[8] = {"USA", "JPN", "FRA", "GER", "ITA", "GBR", "AUS", "KOR"};
+    if (const std::string c = normalize_country_code(path); !c.empty()) return c;
+    static const char* kFallback[8] = {"USA", "JPN", "ITA", "GER", "GBR", "FRA", "AUS", "KOR"};
     return kFallback[fallback_idx % 8];
 }
 
-MakerPageData collect_maker_data(LiveWidget& page) {
+// Known GT4 / Spec II manufacturer -> country fallback when MakerData or flag widgets are unavailable
+std::string known_country_for_maker(const std::string& key) {
+    const std::string k = to_lower_v5(key);
+    static const std::pair<const char*, const char*> kMap[] = {
+        // USA
+        {"ford", "USA"}, {"chevrolet", "USA"}, {"dodge", "USA"}, {"chrysler", "USA"},
+        {"pontiac", "USA"}, {"buick", "USA"}, {"cadillac", "USA"}, {"shelby", "USA"},
+        {"plymouth", "USA"}, {"saleen", "USA"}, {"panoz", "USA"}, {"callaway", "USA"},
+        {"chaparral", "USA"}, {"dmc", "USA"}, {"eagle", "USA"}, {"mercury", "USA"},
+        {"acura", "USA"}, {"infiniti", "USA"}, {"lexus", "USA"}, {"scion", "USA"},
+        {"jay_leno", "USA"}, {"nike", "USA"}, {"tesla", "USA"}, {"hennessey", "USA"},
+        {"delorean", "USA"}, {"oldsmobile", "USA"}, {"saturn", "USA"}, {"gmc", "USA"},
+        // Japan
+        {"toyota", "JPN"}, {"honda", "JPN"}, {"nissan", "JPN"}, {"mazda", "JPN"},
+        {"subaru", "JPN"}, {"mitsubishi", "JPN"}, {"suzuki", "JPN"}, {"daihatsu", "JPN"},
+        {"isuzu", "JPN"}, {"mugen", "JPN"}, {"nismo", "JPN"}, {"spoon", "JPN"},
+        {"mines", "JPN"}, {"mine", "JPN"}, {"tommykaira", "JPN"}, {"amuse", "JPN"},
+        {"opera", "JPN"}, {"blitz", "JPN"}, {"trial", "JPN"}, {"dome", "JPN"},
+        {"asl", "JPN"}, {"autobacs", "JPN"}, {"hks", "JPN"}, {"re_amemiya", "JPN"},
+        {"trd", "JPN"}, {"toms", "JPN"}, {"mazdaspeed", "JPN"}, {"polyphony", "JPN"},
+        {"gt", "JPN"}, {"mitsuoka", "JPN"},
+        // Italy
+        {"ferrari", "ITA"}, {"lamborghini", "ITA"}, {"alfa_romeo", "ITA"}, {"alfaromeo", "ITA"},
+        {"fiat", "ITA"}, {"lancia", "ITA"}, {"pagani", "ITA"}, {"autobianchi", "ITA"},
+        {"cizeta", "ITA"}, {"maserati", "ITA"}, {"abarth", "ITA"}, {"dallara", "ITA"},
+        // Germany
+        {"bmw", "GER"}, {"mercedes", "GER"}, {"mercedes_benz", "GER"}, {"audi", "GER"},
+        {"volkswagen", "GER"}, {"vw", "GER"}, {"porsche", "GER"}, {"ruf", "GER"},
+        {"opel", "GER"}, {"amg", "GER"}, {"auto_union", "GER"}, {"daimler", "GER"},
+        {"benz", "GER"}, {"gumpert", "GER"},
+        // UK
+        {"aston_martin", "GBR"}, {"astonmartin", "GBR"}, {"jaguar", "GBR"}, {"lotus", "GBR"},
+        {"tvr", "GBR"}, {"mg", "GBR"}, {"mini", "GBR"}, {"triumph", "GBR"},
+        {"vauxhall", "GBR"}, {"bentley", "GBR"}, {"jensen", "GBR"}, {"land_rover", "GBR"},
+        {"landrover", "GBR"}, {"lister", "GBR"}, {"marcos", "GBR"}, {"ginetta", "GBR"},
+        {"ac", "GBR"}, {"caterham", "GBR"}, {"mclaren", "GBR"}, {"ariel", "GBR"},
+        {"noble", "GBR"}, {"morgan", "GBR"}, {"rolls_royce", "GBR"},
+        // France
+        {"peugeot", "FRA"}, {"renault", "FRA"}, {"citroen", "FRA"}, {"alpine", "FRA"},
+        {"bugatti", "FRA"}, {"hommell", "FRA"}, {"pescarolo", "FRA"}, {"venturi", "FRA"},
+        {"matra", "FRA"},
+        // Australia / Korea / Sweden / Spain / Netherlands / Belgium / Canada
+        {"holden", "AUS"}, {"fpv", "AUS"}, {"ford_au", "AUS"}, {"ford_australia", "AUS"},
+        {"hyundai", "KOR"}, {"proto", "KOR"}, {"proto_motors", "KOR"}, {"kia", "KOR"}, {"oulim", "KOR"},
+        {"volvo", "SWE"}, {"koenigsegg", "SWE"}, {"saab", "SWE"},
+        {"seat", "ESP"}, {"spania", "ESP"},
+        {"spyker", "NED"}, {"donkervoort", "NED"},
+        {"gillet", "BEL"},
+        {"hpa", "CAN"}, {"hpa_motorsports", "CAN"},
+    };
+    for (const auto& [mk, cc] : kMap) {
+        if (k == mk) return cc;
+    }
+    if (k.find("ford_au") != std::string::npos) return "AUS";
+    if (k.find("mercedes") != std::string::npos) return "GER";
+    if (k.find("alfa") != std::string::npos) return "ITA";
+    if (k.find("aston") != std::string::npos) return "GBR";
+    if (k.find("land_rover") != std::string::npos) return "GBR";
+    if (k.find("toyota") != std::string::npos || k.find("nissan") != std::string::npos || k.find("honda") != std::string::npos) return "JPN";
+    return {};
+}
+
+int brand_flag_col(const std::string& code) {
+    static const char* kFlags[16] = {
+        "ALL", "USA", "JPN", "ITA", "GER", "GBR", "FRA", "AUS",
+        "KOR", "SWE", "ESP", "NED", "BEL", "CHE", "AUT", "CAN",
+    };
+    for (int i = 0; i < 16; ++i) {
+        if (code == kFlags[i]) return i;
+    }
+    return 0; // ALL globe fallback
+}
+
+int country_sort_rank(const std::string& code) {
+    static const char* kOrder[16] = {
+        "USA", "JPN", "ITA", "GER", "GBR", "FRA", "AUS", "KOR",
+        "SWE", "ESP", "NED", "BEL", "CHE", "AUT", "CAN", "ALL",
+    };
+    for (int i = 0; i < 16; ++i) {
+        if (code == kOrder[i]) return i;
+    }
+    return 99;
+}
+
+std::string country_full_name(const std::string& code) {
+    if (code == "USA") return dspec::tr("USA", "AMERIKA");
+    if (code == "JPN") return dspec::tr("JAPAN", "JEPANG");
+    if (code == "ITA") return dspec::tr("ITALY", "ITALIA");
+    if (code == "GER") return dspec::tr("GERMANY", "JERMAN");
+    if (code == "GBR") return dspec::tr("UK", "INGGRIS");
+    if (code == "FRA") return dspec::tr("FRANCE", "PRANCIS");
+    if (code == "AUS") return dspec::tr("AUSTRALIA", "AUSTRALIA");
+    if (code == "KOR") return dspec::tr("KOREA", "KOREA");
+    if (code == "SWE") return dspec::tr("SWEDEN", "SWEDIA");
+    if (code == "ESP") return dspec::tr("SPAIN", "SPANYOL");
+    if (code == "NED") return dspec::tr("NETHERLANDS", "BELANDA");
+    if (code == "BEL") return dspec::tr("BELGIUM", "BELGIA");
+    if (code == "CHE") return dspec::tr("SWITZERLAND", "SWISS");
+    if (code == "AUT") return dspec::tr("AUSTRIA", "AUSTRIA");
+    if (code == "CAN") return dspec::tr("CANADA", "KANADA");
+    return code;
+}
+
+// Clean Title Case brand label for Brand Central cards (matching GT7 preview: "Ford", "Toyota", "Mercedes-Benz", "BMW")
+std::string maker_brand_title(const std::string& key) {
+    const std::string k = to_lower_v5(key);
+    static const std::pair<const char*, const char*> kExact[] = {
+        {"bmw", "BMW"},
+        {"dmc", "DMC"},
+        {"tvr", "TVR"},
+        {"ruf", "RUF"},
+        {"mg", "MG"},
+        {"ac", "AC"},
+        {"asl", "ASL"},
+        {"hpa", "HPA"},
+        {"hpa_motorsports", "HPA Motorsports"},
+        {"hks", "HKS"},
+        {"fpv", "FPV"},
+        {"trd", "TRD"},
+        {"amg", "AMG"},
+        {"vw", "Volkswagen"},
+        {"seat", "SEAT"},
+        {"mercedes", "Mercedes-Benz"},
+        {"mercedes_benz", "Mercedes-Benz"},
+        {"alfa_romeo", "Alfa Romeo"},
+        {"alfaromeo", "Alfa Romeo"},
+        {"aston_martin", "Aston Martin"},
+        {"astonmartin", "Aston Martin"},
+        {"land_rover", "Land Rover"},
+        {"landrover", "Land Rover"},
+        {"re_amemiya", "RE Amemiya"},
+        {"proto_motors", "Proto Motors"},
+        {"ford_au", "Ford Australia"},
+        {"ford_australia", "Ford Australia"},
+        {"ford_usa", "Ford"},
+        {"jay_leno", "Jay Leno"},
+        {"auto_union", "Auto Union"},
+        {"mines", "Mine's"},
+        {"mine", "Mine's"},
+        {"toms", "TOM'S"},
+        {"tommykaira", "Tommykaira"},
+        {"opera", "Opera Performance"},
+        {"polyphony", "Polyphony Digital"},
+        {"mclaren", "McLaren"},
+        {"rolls_royce", "Rolls-Royce"},
+        {"citroen", "Citroen"},
+    };
+    for (const auto& [mk, pretty] : kExact) {
+        if (k == mk) return pretty;
+    }
+    std::string out = k;
+    bool cap = true;
+    for (char& ch : out) {
+        if (ch == '_' || ch == '-') {
+            ch = ' ';
+            cap = true;
+        } else if (cap) {
+            ch = char(std::toupper(static_cast<unsigned char>(ch)));
+            cap = false;
+        }
+    }
+    return out;
+}
+
+void draw_brand_icon(SDL_Renderer* r, SDL_Texture* atlas, int col, int row, const SDL_FRect& dst, uint8_t alpha = 255) {
+    if (!r || !atlas || dst.w <= 0.5f || dst.h <= 0.5f) return;
+    SDL_SetTextureColorMod(atlas, 255, 255, 255);
+    SDL_SetTextureAlphaMod(atlas, alpha);
+    const SDL_FRect src{float(col * 64), float(row * 64), 64.0f, 64.0f};
+    SDL_RenderTexture(r, atlas, &src, &dst);
+}
+
+void draw_corner_brackets(SDL_Renderer* r, const UiRect& box, float offset, float arm, float thick, Color c) {
+    if (!r) return;
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+    const float x0 = box.x - offset;
+    const float y0 = box.y - offset;
+    const float x1 = box.right() + offset;
+    const float y1 = box.bottom() + offset;
+    auto rect = [&](float x, float y, float w, float h) {
+        const SDL_FRect fr{x, y, w, h};
+        SDL_RenderFillRect(r, &fr);
+    };
+    // Top-left
+    rect(x0, y0, arm, thick);
+    rect(x0, y0, thick, arm);
+    // Top-right
+    rect(x1 - arm, y0, arm, thick);
+    rect(x1 - thick, y0, thick, arm);
+    // Bottom-left
+    rect(x0, y1 - thick, arm, thick);
+    rect(x0, y1 - arm, thick, arm);
+    // Bottom-right
+    rect(x1 - arm, y1 - thick, arm, thick);
+    rect(x1 - thick, y1 - arm, thick, arm);
+}
+
+int lookup_maker_car_count(Runtime& rt, const std::string& key) {
+    if (key.empty()) return -1;
+    const auto car_data = rt.vm().lookup("ArcadeProject::CarData").as<script::Module>();
+    if (!car_data) return -1;
+    if (const auto v = car_data->find(key + "_carnum"); v && v->value.is_number()) {
+        return int(std::lround(v->value.as_float()));
+    }
+    if (const auto v = car_data->find(key + "_carlist"); v && v->value.items()) {
+        return int(v->value.items()->size());
+    }
+    return -1;
+}
+
+MakerPageData collect_maker_data(Runtime& rt, LiveWidget& page) {
     MakerPageData out;
     const auto scroll = page.child("ScrollWindow");
     const auto clip = scroll ? scroll->child("clip") : nullptr;
@@ -429,7 +654,24 @@ MakerPageData collect_maker_data(LiveWidget& page) {
         }
     }
 
-    // 2. Collect makers & country flags from ScrollWindow::clip::space
+    // 2. Build authoritative maker_key -> country code map from ArcadeProject::MakerData (<nation>_makers)
+    std::map<std::string, std::string> vm_maker_country;
+    if (const auto md = rt.vm().lookup("ArcadeProject::MakerData").as<script::Module>()) {
+        for (const auto& [mname, var] : md->members) {
+            if (!var || !var->value.items()) continue;
+            if (mname.size() <= 7 || mname.compare(mname.size() - 7, 7, "_makers") != 0) continue;
+            const std::string nation = mname.substr(0, mname.size() - 7);
+            const std::string cc = normalize_country_code(nation);
+            if (cc.empty()) continue;
+            for (const script::Value& elem : *var->value.items()) {
+                const std::string mk = to_lower_v5(elem.to_string());
+                if (!mk.empty()) vm_maker_country[mk] = cc;
+            }
+        }
+    }
+
+    // 3. Collect makers & optional flag widgets from ScrollWindow::clip::space
+    std::vector<MakerCountry> row_flags;
     if (space) {
         for (const auto& w : space->children) {
             if (!w || !w->visible()) continue;
@@ -447,58 +689,69 @@ MakerPageData collect_maker_data(LiveWidget& page) {
                 mi.from_disk = img_d;
                 mi.orig_x = gx;
                 mi.orig_y = gy;
+                mi.car_count = lookup_maker_car_count(rt, w->name);
                 out.makers.push_back(std::move(mi));
             } else if (!img_p.empty() && gx < 140.0f) {
-                // Country flag badge on left column of space
                 MakerCountry mc;
                 mc.flag_path = img_p;
                 mc.flag_disk = img_d;
                 mc.orig_y = gy;
-                mc.code = country_code_from_flag(img_p, int(out.countries.size()));
-                out.countries.push_back(std::move(mc));
+                mc.code = country_code_from_flag(img_p, int(row_flags.size()));
+                row_flags.push_back(std::move(mc));
             }
         }
     }
 
-    // Also scan page-level flag column if flags are sibling of ScrollWindow
-    if (out.countries.empty()) {
-        std::vector<float> row_ys;
-        for (const auto& m : out.makers) {
-            bool found = false;
-            for (float ry : row_ys) {
-                if (std::fabs(ry - m.orig_y) < 18.0f) {
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) row_ys.push_back(m.orig_y);
+    // 4. Resolve each maker's exact country code (VM MakerData -> known GT4 table -> row flag -> fallback)
+    std::vector<std::string> maker_codes(out.makers.size());
+    std::map<std::string, MakerCountry> country_map;
+    for (size_t i = 0; i < out.makers.size(); ++i) {
+        const auto& mi = out.makers[i];
+        std::string cc;
+        if (const auto it = vm_maker_country.find(to_lower_v5(mi.key)); it != vm_maker_country.end()) {
+            cc = it->second;
         }
-        std::sort(row_ys.begin(), row_ys.end());
-        for (size_t i = 0; i < row_ys.size(); ++i) {
+        if (cc.empty()) cc = known_country_for_maker(mi.key);
+        if (cc.empty() && !row_flags.empty()) {
+            float best_d = 1e9f;
+            for (const auto& rf : row_flags) {
+                const float d = std::fabs(mi.orig_y - rf.orig_y);
+                if (d < best_d) best_d = d, cc = rf.code;
+            }
+        }
+        if (cc.empty()) cc = "USA";
+        maker_codes[i] = cc;
+        if (country_map.find(cc) == country_map.end()) {
             MakerCountry mc;
-            mc.orig_y = row_ys[i];
-            mc.code = country_code_from_flag("", int(i));
-            out.countries.push_back(std::move(mc));
+            mc.code = cc;
+            mc.orig_y = mi.orig_y;
+            country_map.emplace(cc, std::move(mc));
         }
-    } else {
-        std::sort(out.countries.begin(), out.countries.end(),
-                  [](const MakerCountry& a, const MakerCountry& b) { return a.orig_y < b.orig_y; });
     }
 
-    // Map each maker to nearest country row by orig_y
-    for (auto& m : out.makers) {
-        int best = 0;
-        float best_d = 1e9f;
-        for (size_t i = 0; i < out.countries.size(); ++i) {
-            const float d = std::fabs(m.orig_y - out.countries[i].orig_y);
-            if (d < best_d) best_d = d, best = int(i);
-        }
-        m.country_idx = best;
+    // 5. Build canonical Brand Central ordered country rail list (USA, JPN, ITA, GER, GBR, FRA, ...)
+    for (auto& [code, mc] : country_map) {
+        out.countries.push_back(std::move(mc));
+    }
+    std::sort(out.countries.begin(), out.countries.end(), [](const MakerCountry& a, const MakerCountry& b) {
+        const int ra = country_sort_rank(a.code);
+        const int rb = country_sort_rank(b.code);
+        if (ra != rb) return ra < rb;
+        return a.code < b.code;
+    });
+
+    std::map<std::string, int> code_to_idx;
+    for (size_t i = 0; i < out.countries.size(); ++i) {
+        code_to_idx[out.countries[i].code] = int(i);
+    }
+    for (size_t i = 0; i < out.makers.size(); ++i) {
+        const auto it = code_to_idx.find(maker_codes[i]);
+        out.makers[i].country_idx = (it != code_to_idx.end()) ? it->second : 0;
     }
 
-    // Sort makers top-to-bottom, left-to-right cleanly
+    // Keep makers neatly ordered by original GT4 page layout (row then column)
     std::sort(out.makers.begin(), out.makers.end(), [](const MakerItem& a, const MakerItem& b) {
-        if (a.country_idx != b.country_idx) return a.country_idx < b.country_idx;
+        if (std::fabs(a.orig_y - b.orig_y) > 12.0f) return a.orig_y < b.orig_y;
         return a.orig_x < b.orig_x;
     });
 
@@ -747,11 +1000,48 @@ Color car_accent_color(const std::string& car_name, int idx) {
 } // namespace
 
 // ============================================================================
-// 1. MakerRoot — Opsi 1: GT7 Brand Central
+// 1. MakerRoot — Opsi 1: GT7 Brand Central (World Map + Flag Rail + Frosted Logo Grid)
 // ============================================================================
 DspecMenuUi::Action DspecMenuUi::update_maker(App& app, Runtime& rt, LiveWidget& page, const MenuInput& m, bool keys_on) {
     const bool ready = keys_on && scripts_ready_v5(rt);
-    const MakerPageData data = collect_maker_data(page);
+    const MakerPageData data = collect_maker_data(rt, page);
+
+    // Build visible filtered maker list
+    std::vector<int> vis;
+    vis.reserve(data.makers.size());
+    int cur_vis = -1;
+    const LiveWidget* foc = rt.focused();
+    bool focus_on_tab = false;
+    int tab_idx = -1;
+    for (size_t i = 0; i < data.tabs.size(); ++i) {
+        if (foc == data.tabs[i].get()) {
+            focus_on_tab = true;
+            tab_idx = int(i);
+            break;
+        }
+    }
+    for (size_t i = 0; i < data.makers.size(); ++i) {
+        if (maker_country_filter_ >= 0 && data.makers[i].country_idx != maker_country_filter_) continue;
+        if (foc == data.makers[i].widget.get()) cur_vis = int(vis.size());
+        vis.push_back(int(i));
+    }
+
+    // Clamp stale country filter if maker set changed
+    if (maker_country_filter_ >= int(data.countries.size())) {
+        maker_country_filter_ = -1;
+        maker_scroll_row_ = 0;
+    }
+
+    // Auto-focus first visible manufacturer card once upon entering MakerRoot so the grid starts highlighted
+    if (!maker_auto_focused_ && !vis.empty()) {
+        maker_auto_focused_ = true;
+        if (cur_vis < 0) {
+            rt.set_focus(page, data.makers[static_cast<std::size_t>(vis[0])].widget);
+            cur_vis = 0;
+            focus_on_tab = false;
+            tab_idx = -1;
+        }
+    }
 
     for (const PointerInput::Action& a : app.pointer()) {
         if (!ready) continue;
@@ -769,11 +1059,20 @@ DspecMenuUi::Action DspecMenuUi::update_maker(App& app, Runtime& rt, LiveWidget&
                 }
             }
             if (const gt3r::HitArea* ch = maker_country_hits_.at(a.x, a.y)) {
-                const int cidx = ch->id; // -1 = ALL, >= 0 = country index
-                maker_country_filter_ = (maker_country_filter_ == cidx) ? -1 : cidx;
+                const int cidx = ch->id; // -1 = ALL, -2 = rail up, -3 = rail down, >= 0 = country index
+                if (cidx == -2) {
+                    maker_country_scroll_ = std::max(0, maker_country_scroll_ - 1);
+                    if (audio::AppSound* s = app.sound()) s->menu().play("cursor");
+                    return Action::None;
+                }
+                if (cidx == -3) {
+                    maker_country_scroll_ = std::min(std::max(0, int(data.countries.size()) - 6), maker_country_scroll_ + 1);
+                    if (audio::AppSound* s = app.sound()) s->menu().play("cursor");
+                    return Action::None;
+                }
+                maker_country_filter_ = (cidx >= 0 && maker_country_filter_ == cidx) ? -1 : cidx;
                 maker_scroll_row_ = 0;
                 if (audio::AppSound* s = app.sound()) s->menu().play("cursor");
-                // Move focus to first maker matching new country filter
                 for (const auto& mi : data.makers) {
                     if (maker_country_filter_ < 0 || mi.country_idx == maker_country_filter_) {
                         rt.set_focus(page, mi.widget);
@@ -806,26 +1105,6 @@ DspecMenuUi::Action DspecMenuUi::update_maker(App& app, Runtime& rt, LiveWidget&
     }
 
     if (!ready) return Action::None;
-
-    // Build visible filtered list for smooth 5-column grid navigation
-    std::vector<int> vis;
-    vis.reserve(data.makers.size());
-    int cur_vis = -1;
-    const LiveWidget* foc = rt.focused();
-    bool focus_on_tab = false;
-    int tab_idx = -1;
-    for (size_t i = 0; i < data.tabs.size(); ++i) {
-        if (foc == data.tabs[i].get()) {
-            focus_on_tab = true;
-            tab_idx = int(i);
-            break;
-        }
-    }
-    for (size_t i = 0; i < data.makers.size(); ++i) {
-        if (maker_country_filter_ >= 0 && data.makers[i].country_idx != maker_country_filter_) continue;
-        if (foc == data.makers[i].widget.get()) cur_vis = int(vis.size());
-        vis.push_back(int(i));
-    }
 
     // L1 / R1 cycles country filter smoothly
     if (m.pressed(PadButton::L1) || m.pressed(PadButton::R1)) {
@@ -872,7 +1151,6 @@ DspecMenuUi::Action DspecMenuUi::update_maker(App& app, Runtime& rt, LiveWidget&
     }
 
     if (cur_vis < 0 && !vis.empty()) {
-        // Auto-focus first maker on entry if MakerRoot starts on tab/none and user moves or presses
         if (dh != 0 || dv != 0) {
             rt.set_focus(page, data.makers[static_cast<std::size_t>(vis[0])].widget);
             rt.navigate_sound(page);
@@ -914,125 +1192,291 @@ void DspecMenuUi::render_maker(App& app, Runtime& rt, LiveWidget& page, Ui& ui) 
     const float W = ui.width(), H = ui.height();
     const UiRect& S = ui.safe();
     const bool touch = app.touch_ui();
+    const dspec::TouchSafeZone sz = dspec::compute_safe_zone(app, ui);
 
-    // 1. Deep charcoal carbon studio backdrop + subtle world-grid atmospheric wash
-    const Tex& bg = load_tex(arcade_bg_, dspec_art::kArcadeBgPng, dspec_art::kArcadeBgPng_size);
-    ui.fill(0, 0, W, H, Color{9, 12, 18, 255});
-    draw_cover(r, bg, 0, 0, W, H, 52);
-    dspec::draw_grad_v(r, 0, 0, W, H, Color{8, 11, 17, 215}, Color{6, 8, 13, 240});
-    // Subtle dark studio grid lines (GT7 Brand Central ambience)
-    for (float gx = 40.0f; gx < W; gx += 48.0f) ui.fill(gx, 0, 0.5f, H, Color{255, 255, 255, 8});
-    for (float gy = 36.0f; gy < H; gy += 48.0f) ui.fill(0, gy, W, 0.5f, Color{255, 255, 255, 8});
+    // 1. Dark World-Map Brand Central Backdrop
+    const Tex& wm = load_tex(world_map_bg_, dspec_art::kWorldMapBgPng, dspec_art::kWorldMapBgPng_size);
+    const Tex& icons = load_tex(brand_icons_, dspec_art::kBrandCentralIconsPng, dspec_art::kBrandCentralIconsPng_size);
+    ui.fill(0, 0, W, H, Color{9, 13, 20, 255});
+    draw_cover(r, wm, 0, 0, W, H, 240);
+    // Subtle atmospheric vignette top & bottom so floating glass bars pop cleanly
+    dspec::draw_grad_v(r, 0, 0, W, 48.0f, Color{6, 9, 14, 120}, Color{6, 9, 14, 0});
+    dspec::draw_grad_v(r, 0, H - 44.0f, W, 44.0f, Color{6, 9, 14, 0}, Color{6, 9, 14, 150});
 
-    const MakerPageData data = collect_maker_data(page);
+    const MakerPageData data = collect_maker_data(rt, page);
     const LiveWidget* foc = rt.focused();
 
-    // 2. Frosted Top Header Bar: PILIH PABRIKAN | Pill Tabs (By Make / By Era / Favorites) | Info Chip
-    constexpr float kTopH = 28.0f;
-    ui.fill(0, 0, W, kTopH, Color{10, 13, 19, 224});
-    ui.fill(0, kTopH, W, 0.8f, Color{255, 255, 255, 36});
-    const float edge_pad = touch ? 64.0f : 16.0f;
-
-    maker_back_btn_ = {S.x + edge_pad, 5.0f, 54.0f, 18.0f};
-    draw_aa_fill(r, maker_back_btn_.x, maker_back_btn_.y, maker_back_btn_.w, maker_back_btn_.h, 9.0f, Color{255, 255, 255, 18});
-    draw_aa_frame(r, maker_back_btn_.x, maker_back_btn_.y, maker_back_btn_.w, maker_back_btn_.h, 9.0f, false, Color{255, 255, 255, 58});
-    ui.text_center_in(maker_back_btn_.x, maker_back_btn_.w, 9.5f, dspec::tr("< BACK", "< KEMBALI"), Color{226, 232, 244, 240});
-    ui.touch_first(maker_back_btn_);
-
-    ui.text(maker_back_btn_.right() + 10.0f, 9.5f, dspec::tr("BRAND CENTRAL  |  MANUFACTURERS", "PILIH PABRIKAN"), Color{248, 250, 255, 250});
-
-    // Center-right pill tabs (By Make / By Era / Favorites)
-    if (!data.tabs.empty()) {
-        const float tw = 74.0f, tgap = 6.0f;
-        const float total_tw = float(data.tabs.size()) * tw + float(data.tabs.size() - 1) * tgap;
-        float tx = (W - total_tw) * 0.5f + 22.0f;
-        for (size_t i = 0; i < data.tabs.size(); ++i) {
-            const bool active_tab = (foc == data.tabs[i].get()) || (i == 0 && foc && foc->parent_widget() && foc->parent_widget()->name == "space");
-            const UiRect tb{tx, 5.0f, tw, 18.0f};
-            if (active_tab) {
-                draw_aa_fill(r, tb.x, tb.y, tb.w, tb.h, 9.0f, Color{244, 247, 252, 252});
-            } else {
-                draw_aa_fill(r, tb.x, tb.y, tb.w, tb.h, 9.0f, Color{20, 24, 34, 200});
-                draw_aa_frame(r, tb.x, tb.y, tb.w, tb.h, 9.0f, false, Color{255, 255, 255, 50});
-            }
-            std::string tlbl = trim_v5(widget_text_v5(rt, &page, data.tabs[i].get()));
-            if (tlbl.empty()) tlbl = (i == 0) ? "BY MAKE" : (i == 1 ? "BY ERA" : "FAVORITES");
-            ui.text_center_in(tb.x, tb.w, 9.5f, Ui::clip(to_upper_v5(tlbl), tb.w - 8.0f),
-                              active_tab ? Color{12, 16, 24, 255} : Color{206, 214, 228, 228});
-            maker_tab_hits_.add(tb, int(i));
-            ui.touch_first(tb);
-            tx += tw + tgap;
-        }
-    }
-
-    // Active manufacturer info chip top-right (e.g. "TOYOTA  •  68 CARS")
-    std::string tip_info = tooltip_of(rt, page);
-    if (!tip_info.empty()) {
-        const float cw = std::min(168.0f, Ui::text_width(to_upper_v5(tip_info)) + 20.0f);
-        const UiRect chip{S.right() - edge_pad - cw, 5.0f, cw, 18.0f};
-        draw_aa_fill(r, chip.x, chip.y, chip.w, chip.h, 9.0f, Color{18, 22, 32, 216});
-        draw_aa_frame(r, chip.x, chip.y, chip.w, chip.h, 9.0f, false, Color{255, 255, 255, 52});
-        ui.text_center_in(chip.x, chip.w, 9.5f, Ui::clip(to_upper_v5(tip_info), chip.w - 12.0f), Color{240, 245, 255, 245});
-    }
-
-    // 3. Safe layout region clear of bottom-left D-Pad & bottom-right face buttons
-    const float left_safe = S.x + (touch ? (S.w > 700.0f ? 114.0f : 86.0f) : 22.0f);
-    const float right_safe = S.right() - (touch ? (S.w > 700.0f ? 114.0f : 86.0f) : 22.0f);
-    const float body_y = kTopH + 10.0f;
-    const float body_h = H - 20.0f - body_y - 8.0f;
-
-    // 4. Left Vertical Country Flag Rail (GT7 Brand Central signature)
-    const float rail_w = 42.0f;
-    const UiRect rail{left_safe, body_y, rail_w, body_h};
-    draw_aa_fill(r, rail.x, rail.y, rail.w, rail.h, 6.0f, Color{12, 16, 23, 210});
-    draw_aa_frame(r, rail.x, rail.y, rail.w, rail.h, 6.0f, false, Color{255, 255, 255, 44});
-
-    const int max_rail_items = 7;
-    const float item_h = std::min(30.0f, (rail.h - 10.0f) / float(max_rail_items));
-    float ry = rail.y + 5.0f;
-
-    // "ALL" button at top of country rail
-    {
-        const UiRect all_r{rail.x + 4.0f, ry, rail.w - 8.0f, item_h - 3.0f};
-        const bool is_all = (maker_country_filter_ < 0);
-        if (is_all) draw_aa_fill(r, all_r.x, all_r.y, all_r.w, all_r.h, 4.0f, Color{244, 247, 252, 248});
-        else draw_aa_fill(r, all_r.x, all_r.y, all_r.w, all_r.h, 4.0f, Color{22, 27, 38, 175});
-        ui.text_center_in(all_r.x, all_r.w, all_r.y + (all_r.h - 8.0f) * 0.5f, "ALL",
-                          is_all ? Color{12, 16, 24, 255} : Color{210, 218, 232, 228});
-        maker_country_hits_.add(all_r, -1);
-        ui.touch_first(all_r);
-        ry += item_h;
-    }
-
-    const int show_countries = std::min<int>(int(data.countries.size()), max_rail_items - 1);
-    for (int ci = 0; ci < show_countries; ++ci) {
-        const auto& mc = data.countries[static_cast<std::size_t>(ci)];
-        const UiRect cr{rail.x + 4.0f, ry, rail.w - 8.0f, item_h - 3.0f};
-        const bool act = (maker_country_filter_ == ci);
-        if (act) draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.0f, Color{244, 247, 252, 248});
-        else draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.0f, Color{20, 25, 34, 155});
-        bool drew_flag = false;
-        if (!mc.flag_path.empty()) {
-            drew_flag = draw_widget_image(app, rt, page, mc.flag_path, mc.flag_disk,
-                                          SDL_FRect{cr.x + 6.0f, cr.y + 2.0f, cr.w - 12.0f, 12.0f}, false, 255);
-        }
-        ui.text_center_in(cr.x, cr.w, drew_flag ? (cr.bottom() - 9.5f) : (cr.y + (cr.h - 8.0f) * 0.5f), mc.code,
-                          act ? Color{12, 16, 24, 255} : Color{192, 202, 218, 225});
-        maker_country_hits_.add(cr, ci);
-        ui.touch_first(cr);
-        ry += item_h;
-    }
-
-    // 5. Center-Right 5x4 Dark Smoked-Glass Manufacturer Logo Grid
+    // Build visible filtered makers & find active selection early (needed for info chip & grid)
     std::vector<int> vis;
+    vis.reserve(data.makers.size());
     int sel_vis = -1;
     for (size_t i = 0; i < data.makers.size(); ++i) {
         if (maker_country_filter_ >= 0 && data.makers[i].country_idx != maker_country_filter_) continue;
         if (foc == data.makers[i].widget.get()) sel_vis = int(vis.size());
         vis.push_back(int(i));
     }
+    const int info_vis = (sel_vis >= 0) ? sel_vis : (!vis.empty() ? 0 : -1);
 
-    const float grid_x = rail.right() + 10.0f;
+    // 2. Floating Rounded Top Header Bar (Touch-Safe: clear of L1 / R1)
+    const float hdr_x = touch ? sz.top_left : (S.x + 12.0f);
+    const float hdr_r = touch ? sz.top_right : (S.right() - 12.0f);
+    const float hdr_w = std::max(260.0f, hdr_r - hdr_x);
+    constexpr float hdr_y = 6.0f;
+    constexpr float hdr_h = 33.0f;
+    const UiRect hdr{hdr_x, hdr_y, hdr_w, hdr_h};
+
+    draw_aa_fill(r, hdr.x, hdr.y, hdr.w, hdr.h, 7.5f, Color{18, 23, 33, 218});
+    dspec::draw_grad_v(r, hdr.x + 2.0f, hdr.y + 1.0f, hdr.w - 4.0f, hdr.h * 0.45f,
+                       Color{255, 255, 255, 14}, Color{255, 255, 255, 0});
+    draw_aa_frame(r, hdr.x, hdr.y, hdr.w, hdr.h, 7.5f, false, Color{255, 255, 255, 42});
+
+    // Left 2-line Brand Central Title Block
+    const float title_x = hdr.x + 12.0f;
+    const std::string eyebrow = "BRAND CENTRAL  |  GT4 D-SPEC 7";
+    const std::string main_title = dspec::tr("SELECT MANUFACTURER", "PILIH PABRIKAN");
+    dspec::font_draw(ui, gt3r::FontFace::Title, 7.4f, title_x, hdr.y + 5.0f, eyebrow, Color{150, 162, 182, 220});
+    dspec::font_draw(ui, gt3r::FontFace::Title, 15.2f, title_x, hdr.y + 14.2f, main_title, Color{248, 250, 255, 255}, true);
+    const float title_right = title_x + std::max(dspec::font_width(gt3r::FontFace::Title, 7.4f, eyebrow),
+                                                 dspec::font_width(gt3r::FontFace::Title, 15.2f, main_title));
+
+    // Right Driver Profile Pill (DRIVER_01 + Racing Helmet Icon)
+    std::string drv_name = trim_v5(app.config().get("online", "name").value_or(""));
+    if (drv_name.empty() || to_lower_v5(drv_name) == "player") drv_name = "DRIVER_01";
+    else drv_name = to_upper_v5(drv_name);
+    const bool show_drv_pill = (hdr_w >= 390.0f);
+    const float drv_w = show_drv_pill ? std::clamp(hdr_w * 0.165f, 82.0f, 102.0f) : 0.0f;
+    const float drv_x = hdr.right() - 7.0f - drv_w;
+    if (show_drv_pill) {
+        const UiRect drv{drv_x, hdr.y + 5.0f, drv_w, hdr.h - 10.0f};
+        draw_aa_fill(r, drv.x, drv.y, drv.w, drv.h, 5.0f, Color{28, 35, 48, 214});
+        draw_aa_frame(r, drv.x, drv.y, drv.w, drv.h, 5.0f, false, Color{255, 255, 255, 46});
+        const float ico_sz = 16.5f;
+        draw_brand_icon(r, icons.tex, 0, 2, SDL_FRect{drv.x + 4.5f, drv.y + (drv.h - ico_sz) * 0.5f, ico_sz, ico_sz}, 248);
+        const float tx = drv.x + 4.5f + ico_sz + 5.0f;
+        const float avail_tx = std::max(18.0f, drv.right() - 14.0f - tx);
+        dspec::font_draw(ui, gt3r::FontFace::Title, 9.2f, tx, drv.y + 3.5f,
+                         dspec::font_clip(gt3r::FontFace::Title, 9.2f, drv_name, avail_tx), Color{240, 245, 254, 248});
+        const std::string sub_meta = std::to_string(data.makers.size()) + " " + dspec::tr("MAKES", "MEREK") + "  " + dspec::local_clock_hhmm();
+        dspec::font_draw(ui, gt3r::FontFace::Body, 6.4f, tx, drv.y + 13.5f,
+                         dspec::font_clip(gt3r::FontFace::Body, 6.4f, sub_meta, avail_tx), Color{144, 158, 178, 205});
+        draw_brand_icon(r, icons.tex, 5, 2, SDL_FRect{drv.right() - 11.5f, drv.y + (drv.h - 7.5f) * 0.5f, 7.5f, 7.5f}, 190);
+    }
+
+    // Center Segmented Pill Tabs: [ BY MAKE (769 CARS) | BY ERA (371 CARS) ]  [ FAVORITES ]
+    if (!data.tabs.empty()) {
+        struct TabVisual {
+            std::string label;
+            std::string badge;
+            float w = 0.0f;
+            bool active = false;
+        };
+        const size_t ntabs = std::min<size_t>(data.tabs.size(), 4);
+        std::vector<TabVisual> tvs(ntabs);
+        bool any_tab_focused = false;
+        for (size_t i = 0; i < ntabs; ++i) {
+            if (foc == data.tabs[i].get()) any_tab_focused = true;
+        }
+        for (size_t i = 0; i < ntabs; ++i) {
+            TabVisual& tv = tvs[i];
+            const std::string raw = trim_v5(widget_text_v5(rt, &page, data.tabs[i].get()));
+            const bool has_digit = std::any_of(raw.begin(), raw.end(), [](unsigned char ch) { return std::isdigit(ch) != 0; });
+            if (i == 0) tv.label = "BY MAKE";
+            else if (i == 1) tv.label = "BY ERA";
+            else if (i == 2) tv.label = "FAVORITES";
+            else tv.label = !raw.empty() ? to_upper_v5(raw) : ("TAB " + std::to_string(i + 1));
+
+            if (has_digit) tv.badge = to_upper_v5(raw);
+            tv.active = (foc == data.tabs[i].get()) || (!any_tab_focused && i == 0);
+
+            const float lw = dspec::font_width(gt3r::FontFace::Title, 9.6f, tv.label);
+            const float bw = tv.badge.empty() ? 0.0f : (dspec::font_width(gt3r::FontFace::Title, 6.8f, tv.badge) + 12.0f);
+            tv.w = lw + (bw > 0.0f ? (bw + 6.0f) : 0.0f) + 18.0f;
+        }
+
+        const bool has_pair_capsule = (ntabs >= 2);
+        const float pair_w = has_pair_capsule ? (tvs[0].w + tvs[1].w + 4.0f) : tvs[0].w;
+        float total_tabs_w = pair_w;
+        for (size_t i = has_pair_capsule ? 2 : 1; i < ntabs; ++i) {
+            total_tabs_w += 6.0f + tvs[i].w;
+        }
+
+        const float min_tab_x = title_right + 10.0f;
+        const float max_tab_r = show_drv_pill ? (drv_x - 8.0f) : (hdr.right() - 10.0f);
+        const float avail_tabs = std::max(100.0f, max_tab_r - min_tab_x);
+        const float scale_w = (total_tabs_w > avail_tabs) ? (avail_tabs / total_tabs_w) : 1.0f;
+        for (auto& tv : tvs) tv.w *= scale_w;
+        const float scaled_pair_w = has_pair_capsule ? (tvs[0].w + tvs[1].w + 4.0f) : tvs[0].w;
+        const float scaled_total_w = total_tabs_w * scale_w;
+
+        float tx = std::clamp((W - scaled_total_w) * 0.5f, min_tab_x, std::max(min_tab_x, max_tab_r - scaled_total_w));
+        constexpr float tab_h = 21.0f;
+        const float tab_y = hdr.y + (hdr.h - tab_h) * 0.5f;
+
+        // Shared outer dark capsule behind BY MAKE + BY ERA (matching Foto 1)
+        if (has_pair_capsule) {
+            draw_aa_fill(r, tx - 1.5f, tab_y - 1.0f, scaled_pair_w + 3.0f, tab_h + 2.0f, 11.0f, Color{28, 34, 46, 224});
+            draw_aa_frame(r, tx - 1.5f, tab_y - 1.0f, scaled_pair_w + 3.0f, tab_h + 2.0f, 11.0f, false, Color{255, 255, 255, 46});
+        }
+
+        for (size_t i = 0; i < ntabs; ++i) {
+            const TabVisual& tv = tvs[i];
+            const UiRect tb{tx, tab_y, tv.w, tab_h};
+            const bool in_capsule = (has_pair_capsule && i < 2);
+            if (tv.active) {
+                draw_aa_fill(r, tb.x, tb.y, tb.w, tb.h, 10.0f, Color{245, 248, 253, 252});
+            } else if (!in_capsule) {
+                draw_aa_fill(r, tb.x, tb.y, tb.w, tb.h, 10.0f, Color{28, 35, 48, 214});
+                draw_aa_frame(r, tb.x, tb.y, tb.w, tb.h, 10.0f, false, Color{255, 255, 255, 46});
+            }
+
+            const Color fg = tv.active ? Color{14, 18, 26, 255} : Color{226, 234, 246, 236};
+            const float cap_lbl = dspec::font_cap(gt3r::FontFace::Title, 9.6f);
+            if (tv.badge.empty() || tb.w < 54.0f) {
+                dspec::font_center_in(ui, gt3r::FontFace::Title, 9.6f, tb.x + 4.0f, tb.w - 8.0f,
+                                      tb.y + (tb.h - cap_lbl) * 0.5f,
+                                      dspec::font_clip(gt3r::FontFace::Title, 9.6f, tv.label, tb.w - 10.0f), fg);
+            } else {
+                const float lw = dspec::font_width(gt3r::FontFace::Title, 9.4f, tv.label);
+                const float bw = std::min(tb.w * 0.48f, dspec::font_width(gt3r::FontFace::Title, 6.8f, tv.badge) + 10.0f);
+                const float content_w = lw + 5.0f + bw;
+                const float cx0 = tb.x + (tb.w - content_w) * 0.5f;
+                dspec::font_draw(ui, gt3r::FontFace::Title, 9.4f, cx0, tb.y + (tb.h - cap_lbl) * 0.5f, tv.label, fg);
+                const UiRect bdg{cx0 + lw + 5.0f, tb.y + 4.0f, bw, tb.h - 8.0f};
+                draw_aa_fill(r, bdg.x, bdg.y, bdg.w, bdg.h, 6.0f,
+                             tv.active ? Color{216, 224, 236, 245} : Color{48, 56, 72, 220});
+                const float cap_bdg = dspec::font_cap(gt3r::FontFace::Title, 6.8f);
+                dspec::font_center_in(ui, gt3r::FontFace::Title, 6.8f, bdg.x + 2.0f, bdg.w - 4.0f,
+                                      bdg.y + (bdg.h - cap_bdg) * 0.5f,
+                                      dspec::font_clip(gt3r::FontFace::Title, 6.8f, tv.badge, bdg.w - 4.0f),
+                                      tv.active ? Color{24, 30, 42, 245} : Color{216, 226, 240, 230});
+            }
+
+            maker_tab_hits_.add(tb, int(i));
+            ui.touch_first(tb);
+            if (has_pair_capsule && i == 0) tx += tb.w + 4.0f;
+            else tx += tb.w + 6.0f;
+        }
+    }
+
+    // 3. Touch-Safe Body Region (strictly clear of D-Pad on left & Face Buttons on right)
+    const float left_safe = touch ? sz.lower_left : (S.x + 24.0f);
+    const float right_safe = touch ? sz.lower_right : (S.right() - 24.0f);
+    constexpr float info_h = 18.0f;
+    const float info_y = hdr.bottom() + 6.0f;
+    constexpr float foot_h = 20.0f;
+    const float foot_y = H - foot_h - 6.0f;
+    const float grid_y = info_y + info_h + 7.0f;
+    const float grid_h = std::max(140.0f, foot_y - 9.0f - grid_y);
+
+    // 4. Active Manufacturer Info Pill top-right above the grid: "TOYOTA • 68 MOBIL • JEPANG [🇯🇵]"
+    if (info_vis >= 0 && info_vis < int(vis.size())) {
+        const auto& sm = data.makers[static_cast<std::size_t>(vis[static_cast<std::size_t>(info_vis)])];
+        const std::string brand_up = to_upper_v5(maker_brand_title(sm.key));
+        std::string cc = "USA";
+        if (sm.country_idx >= 0 && sm.country_idx < int(data.countries.size())) {
+            cc = data.countries[static_cast<std::size_t>(sm.country_idx)].code;
+        }
+        const std::string country_lbl = to_upper_v5(country_full_name(cc));
+        const std::string count_lbl = (sm.car_count > 0)
+                                          ? (std::to_string(sm.car_count) + " " + dspec::tr("CARS", "MOBIL"))
+                                          : std::string();
+
+        constexpr float dot_gap = 12.0f;
+        const float w_brand = dspec::font_width(gt3r::FontFace::Title, 9.5f, brand_up);
+        const float w_count_txt = count_lbl.empty() ? 0.0f : dspec::font_width(gt3r::FontFace::Title, 9.2f, count_lbl);
+        const float w_count = count_lbl.empty() ? 0.0f : (dot_gap + w_count_txt);
+        const float w_country = dot_gap + dspec::font_width(gt3r::FontFace::Title, 9.5f, country_lbl);
+        constexpr float flag_w = 13.0f;
+        constexpr float flag_h = 13.0f;
+        const float pill_w = std::min(right_safe - left_safe, 10.0f + w_brand + w_count + w_country + 6.0f + flag_w + 8.0f);
+        const UiRect chip{right_safe - pill_w, info_y, pill_w, info_h};
+
+        draw_aa_fill(r, chip.x, chip.y, chip.w, chip.h, 5.0f, Color{20, 26, 36, 224});
+        draw_aa_frame(r, chip.x, chip.y, chip.w, chip.h, 5.0f, false, Color{255, 255, 255, 50});
+
+        const float ty = chip.y + (chip.h - dspec::font_cap(gt3r::FontFace::Title, 9.5f)) * 0.5f;
+        const float dot_cy = chip.y + chip.h * 0.5f;
+        float px = chip.x + 10.0f;
+        dspec::font_draw(ui, gt3r::FontFace::Title, 9.5f, px, ty, brand_up, Color{248, 250, 255, 255});
+        px += w_brand;
+        if (!count_lbl.empty()) {
+            ui.fill_circle(px + dot_gap * 0.5f, dot_cy, 1.35f, Color{144, 158, 180, 220});
+            px += dot_gap;
+            dspec::font_draw(ui, gt3r::FontFace::Title, 9.2f, px, ty, count_lbl, Color{216, 224, 238, 240});
+            px += w_count_txt;
+        }
+        ui.fill_circle(px + dot_gap * 0.5f, dot_cy, 1.35f, Color{144, 158, 180, 220});
+        px += dot_gap;
+        dspec::font_draw(ui, gt3r::FontFace::Title, 9.5f, px, ty, country_lbl, Color{244, 248, 255, 250});
+        draw_brand_icon(r, icons.tex, brand_flag_col(cc), 1,
+                        SDL_FRect{chip.right() - 8.0f - flag_w, chip.y + (chip.h - flag_h) * 0.5f, flag_w, flag_h}, 255);
+    }
+
+    // 5. Left Floating Vertical Country Flag Capsule Rail (Circular HD Flags)
+    constexpr float rail_w = 34.0f;
+    constexpr int kMaxVisCountries = 6; // + 1 ALL globe slot = up to 7 crisp items matching Foto 1
+    const int n_countries = int(data.countries.size());
+    const int vis_countries = std::min(n_countries, kMaxVisCountries);
+    if (maker_country_filter_ >= 0 && n_countries > kMaxVisCountries) {
+        if (maker_country_filter_ < maker_country_scroll_) maker_country_scroll_ = maker_country_filter_;
+        if (maker_country_filter_ >= maker_country_scroll_ + kMaxVisCountries) {
+            maker_country_scroll_ = maker_country_filter_ - kMaxVisCountries + 1;
+        }
+    }
+    maker_country_scroll_ = std::clamp(maker_country_scroll_, 0, std::max(0, n_countries - kMaxVisCountries));
+
+    const int rail_slots = 1 + vis_countries; // ALL globe + visible country flags
+    const float slot_h = std::min(32.0f, (grid_h - 10.0f) / float(std::max(1, rail_slots)));
+    const float rail_h = float(rail_slots) * slot_h + 10.0f;
+    const UiRect rail{left_safe, grid_y + (grid_h - rail_h) * 0.5f, rail_w, rail_h};
+
+    draw_aa_fill(r, rail.x, rail.y, rail.w, rail.h, 7.0f, Color{16, 21, 30, 214});
+    draw_aa_frame(r, rail.x, rail.y, rail.w, rail.h, 7.0f, false, Color{255, 255, 255, 44});
+
+    auto draw_rail_entry = [&](float ry, const std::string& code, int filter_id, bool active) {
+        const UiRect cr{rail.x + 3.0f, ry, rail.w - 6.0f, slot_h - 2.0f};
+        if (active) {
+            draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 5.0f, Color{226, 236, 252, 44});
+            draw_aa_frame(r, cr.x, cr.y, cr.w, cr.h, 5.0f, false, Color{242, 248, 255, 130});
+        }
+        const float fdia = std::min(15.5f, cr.h - 11.5f);
+        const float fx = cr.x + (cr.w - fdia) * 0.5f;
+        const float fy = cr.y + 2.5f;
+        draw_brand_icon(r, icons.tex, brand_flag_col(code), 0, SDL_FRect{fx, fy, fdia, fdia}, active ? 255 : 218);
+        const float lbl_y = fy + fdia + 2.0f;
+        dspec::font_center_in(ui, gt3r::FontFace::Title, 7.0f, cr.x, cr.w, lbl_y, code,
+                              active ? Color{250, 252, 255, 255} : Color{166, 178, 198, 220});
+        maker_country_hits_.add(cr, filter_id);
+        ui.touch_first(cr);
+    };
+
+    float ry = rail.y + 5.0f;
+    draw_rail_entry(ry, "ALL", -1, maker_country_filter_ < 0);
+    ry += slot_h;
+    for (int vi = 0; vi < vis_countries; ++vi) {
+        const int ci = maker_country_scroll_ + vi;
+        const auto& mc = data.countries[static_cast<std::size_t>(ci)];
+        draw_rail_entry(ry, mc.code, ci, maker_country_filter_ == ci);
+        ry += slot_h;
+    }
+    // Subtle clickable pagination cues if > 6 countries exist
+    if (n_countries > kMaxVisCountries) {
+        if (maker_country_scroll_ > 0) {
+            const UiRect up_r{rail.x, rail.y - 6.0f, rail.w, 10.0f};
+            ui.fill(rail.x + rail.w * 0.5f - 5.0f, rail.y + 1.8f, 10.0f, 1.5f, Color{220, 232, 250, 175});
+            maker_country_hits_.add(up_r, -2);
+            ui.touch_first(up_r);
+        }
+        if (maker_country_scroll_ + kMaxVisCountries < n_countries) {
+            const UiRect dn_r{rail.x, rail.bottom() - 4.0f, rail.w, 10.0f};
+            ui.fill(rail.x + rail.w * 0.5f - 5.0f, rail.bottom() - 3.3f, 10.0f, 1.5f, Color{220, 232, 250, 175});
+            maker_country_hits_.add(dn_r, -3);
+            ui.touch_first(dn_r);
+        }
+    }
+
+    // 6. Center-Right 5x4 Frosted Dark-Glass Manufacturer Logo Grid
+    const float grid_x = rail.right() + (touch ? 10.0f : 18.0f);
     const float grid_w = std::max(220.0f, right_safe - grid_x);
     constexpr int kCols = 5;
     constexpr int kVisRows = 4;
@@ -1044,9 +1488,9 @@ void DspecMenuUi::render_maker(App& app, Runtime& rt, LiveWidget& page, Ui& ui) 
     }
     maker_scroll_row_ = std::clamp(maker_scroll_row_, 0, std::max(0, total_rows - kVisRows));
 
-    const float gap_x = 7.0f, gap_y = 7.0f;
+    const float gap_x = 7.5f, gap_y = 7.5f;
     const float cell_w = (grid_w - gap_x * float(kCols - 1)) / float(kCols);
-    const float cell_h = (body_h - gap_y * float(kVisRows - 1)) / float(kVisRows);
+    const float cell_h = (grid_h - gap_y * float(kVisRows - 1)) / float(kVisRows);
 
     for (int r_idx = 0; r_idx < kVisRows; ++r_idx) {
         const int row = maker_scroll_row_ + r_idx;
@@ -1056,48 +1500,78 @@ void DspecMenuUi::render_maker(App& app, Runtime& rt, LiveWidget& page, Ui& ui) 
             const int midx = vis[static_cast<std::size_t>(vi)];
             const auto& mi = data.makers[static_cast<std::size_t>(midx)];
             const bool is_sel = (vi == sel_vis);
-            const UiRect cell{grid_x + float(c_idx) * (cell_w + gap_x), body_y + float(r_idx) * (cell_h + gap_y), cell_w, cell_h};
+            const UiRect cell{grid_x + float(c_idx) * (cell_w + gap_x), grid_y + float(r_idx) * (cell_h + gap_y), cell_w, cell_h};
 
-            draw_aa_fill(r, cell.x, cell.y, cell.w, cell.h, 5.0f,
-                         is_sel ? Color{36, 44, 58, 240} : Color{14, 18, 26, 206});
             if (is_sel) {
-                draw_aa_frame(r, cell.x - 1.0f, cell.y - 1.0f, cell.w + 2.0f, cell.h + 2.0f, 5.5f, true, Color{248, 250, 255, 252});
-                // Subtle top specular glow inside active tile
-                dspec::draw_grad_v(r, cell.x + 2.0f, cell.y + 2.0f, cell.w - 4.0f, cell.h * 0.45f,
+                // Soft outer ambient ice-white glow (Brand Central signature)
+                draw_aa_frame(r, cell.x - 2.4f, cell.y - 2.4f, cell.w + 4.8f, cell.h + 4.8f, 8.0f, true, Color{205, 226, 255, 34});
+                draw_aa_frame(r, cell.x - 1.2f, cell.y - 1.2f, cell.w + 2.4f, cell.h + 2.4f, 7.0f, true, Color{226, 240, 255, 84});
+                draw_aa_fill(r, cell.x, cell.y, cell.w, cell.h, 6.0f, Color{54, 66, 84, 214});
+                dspec::draw_grad_v(r, cell.x + 1.5f, cell.y + 1.5f, cell.w - 3.0f, cell.h * 0.55f,
                                    Color{255, 255, 255, 42}, Color{255, 255, 255, 0});
+                draw_aa_frame(r, cell.x, cell.y, cell.w, cell.h, 6.0f, true, Color{246, 250, 255, 248});
+                draw_corner_brackets(r, cell, 2.8f, 7.0f, 1.2f, Color{236, 244, 255, 224});
             } else {
-                draw_aa_frame(r, cell.x, cell.y, cell.w, cell.h, 5.0f, false, Color{255, 255, 255, 38});
+                // Translucent smoked dark glass so the world map subtly shines through
+                draw_aa_fill(r, cell.x, cell.y, cell.w, cell.h, 6.0f, Color{20, 26, 36, 182});
+                dspec::draw_grad_v(r, cell.x + 1.0f, cell.y + 1.0f, cell.w - 2.0f, cell.h * 0.45f,
+                                   Color{255, 255, 255, 13}, Color{255, 255, 255, 0});
+                draw_aa_frame(r, cell.x, cell.y, cell.w, cell.h, 6.0f, false, Color{255, 255, 255, 44});
             }
 
-            // Draw real official manufacturer emblem fitted cleanly
-            const SDL_FRect logo_box{cell.x + 8.0f, cell.y + 5.0f, cell.w - 16.0f, cell.h - 19.0f};
-            const bool drew_logo = draw_widget_image(app, rt, page, mi.image_path, mi.from_disk, logo_box, false, is_sel ? 255 : 230);
-            const std::string lbl = maker_display_name(mi.key);
-            ui.text_center_in(cell.x + 3.0f, cell.w - 6.0f, drew_logo ? (cell.bottom() - 11.5f) : (cell.y + (cell.h - 8.0f) * 0.5f),
-                              Ui::clip(lbl, cell.w - 10.0f),
-                              is_sel ? Color{252, 254, 255, 255} : Color{186, 196, 214, 218});
+            // Generously padded real manufacturer emblem (aspect-ratio preserved)
+            const SDL_FRect logo_box{cell.x + cell.w * 0.14f, cell.y + cell.h * 0.13f, cell.w * 0.72f, cell.h * 0.49f};
+            const bool drew_logo = draw_widget_image(app, rt, page, mi.image_path, mi.from_disk, logo_box, false, is_sel ? 255 : 235);
+            const std::string lbl = maker_brand_title(mi.key);
+            const float cap_lbl = dspec::font_cap(gt3r::FontFace::Body, 9.2f);
+            const float lbl_y = drew_logo ? (cell.bottom() - cap_lbl - 5.5f) : (cell.y + (cell.h - cap_lbl) * 0.5f);
+            dspec::font_center_in(ui, gt3r::FontFace::Body, 9.2f, cell.x + 4.0f, cell.w - 8.0f, lbl_y,
+                                  dspec::font_clip(gt3r::FontFace::Body, 9.2f, lbl, cell.w - 10.0f),
+                                  is_sel ? Color{252, 254, 255, 255} : Color{208, 216, 230, 230});
 
             maker_hits_.add(cell, midx);
             ui.touch_first(cell);
         }
     }
 
-    // Scroll indicator bar on right edge of grid when > 4 rows
+    // Discreet slim scrollbar on right edge of grid when > 4 rows
     if (total_rows > kVisRows) {
-        const float sb_x = grid_x + grid_w + 4.0f;
-        ui.fill(sb_x, body_y, 2.0f, body_h, Color{255, 255, 255, 28});
-        const float thumb_h = std::max(18.0f, body_h * (float(kVisRows) / float(total_rows)));
+        const float sb_x = grid_x + grid_w + 4.5f;
+        draw_aa_fill(r, sb_x, grid_y, 2.2f, grid_h, 1.1f, Color{255, 255, 255, 22});
+        const float thumb_h = std::max(18.0f, grid_h * (float(kVisRows) / float(total_rows)));
         const float frac = float(maker_scroll_row_) / float(std::max(1, total_rows - kVisRows));
-        ui.fill(sb_x, body_y + frac * (body_h - thumb_h), 2.0f, thumb_h, Color{240, 245, 255, 220});
+        draw_aa_fill(r, sb_x, grid_y + frac * (grid_h - thumb_h), 2.2f, thumb_h, 1.1f, Color{224, 234, 248, 155});
     }
 
-    // 6. Bottom Frosted Footer Bar
-    constexpr float kFootH = 18.0f;
-    ui.fill(0, H - kFootH, W, kFootH, Color{10, 12, 16, 224});
-    ui.fill(0, H - kFootH, W, 0.8f, Color{255, 255, 255, 32});
-    const std::string foot = dspec::tr("{Cross} SELECT     {Triangle} BACK     {L1}/{R1} FILTER COUNTRY",
-                                       "{Cross} PILIH     {Triangle} KEMBALI     {L1}/{R1} FILTER NEGARA");
-    ui.text_center(H - kFootH + 5.0f, foot, Color{234, 238, 248, 240});
+    // 7. Floating Rounded Bottom Footer Bar (Colored PS Cross & Triangle Icons matching Foto 1)
+    const float foot_x = touch ? sz.lower_left : hdr.x;
+    const float foot_r = touch ? sz.lower_right : hdr.right();
+    const float foot_w = std::max(180.0f, foot_r - foot_x);
+    const UiRect foot{foot_x, foot_y, foot_w, foot_h};
+    draw_aa_fill(r, foot.x, foot.y, foot.w, foot.h, 5.5f, Color{16, 21, 30, 216});
+    draw_aa_frame(r, foot.x, foot.y, foot.w, foot.h, 5.5f, false, Color{255, 255, 255, 38});
+
+    const std::string lbl_sel = dspec::tr("SELECT", "PILIH");
+    const std::string lbl_back = dspec::tr("BACK", "KEMBALI");
+    constexpr float p_ico = 11.5f;
+    const float w_sel = p_ico + 4.5f + dspec::font_width(gt3r::FontFace::Title, 9.2f, lbl_sel);
+    const float w_back = p_ico + 4.5f + dspec::font_width(gt3r::FontFace::Title, 9.2f, lbl_back);
+    constexpr float p_gap = 18.0f;
+    const float total_pw = w_sel + p_gap + w_back;
+    const float px0 = foot.x + (foot.w - total_pw) * 0.5f;
+    const float py_ico = foot.y + (foot.h - p_ico) * 0.5f;
+    const float py_txt = foot.y + (foot.h - dspec::font_cap(gt3r::FontFace::Title, 9.2f)) * 0.5f;
+
+    // Blue Cross + PILIH
+    draw_brand_icon(r, icons.tex, 1, 2, SDL_FRect{px0, py_ico, p_ico, p_ico}, 255);
+    dspec::font_draw(ui, gt3r::FontFace::Title, 9.2f, px0 + p_ico + 4.5f, py_txt, lbl_sel, Color{236, 242, 252, 245});
+
+    // Green Triangle + KEMBALI (tappable back button!)
+    const float bx0 = px0 + w_sel + p_gap;
+    draw_brand_icon(r, icons.tex, 2, 2, SDL_FRect{bx0, py_ico, p_ico, p_ico}, 255);
+    dspec::font_draw(ui, gt3r::FontFace::Title, 9.2f, bx0 + p_ico + 4.5f, py_txt, lbl_back, Color{236, 242, 252, 245});
+    maker_back_btn_ = {bx0 - 6.0f, foot.y, w_back + 12.0f, foot.h};
+    ui.touch_first(maker_back_btn_);
 }
 
 // ============================================================================
