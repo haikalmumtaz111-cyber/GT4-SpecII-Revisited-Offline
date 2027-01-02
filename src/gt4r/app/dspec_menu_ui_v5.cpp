@@ -210,82 +210,6 @@ void draw_chevron_l(SDL_Renderer* r, float cx, float cy, float sz, Color c) {
     }
 }
 
-// Crisp minimalist vector icons for OptionRoot / HomeRoot / ReplayTheaterRoot (no pixelated PS2 bitmaps)
-void draw_option_icon(Ui& ui, const std::string& key, float cx, float cy, float sz, Color c) {
-    SDL_Renderer* r = ui.renderer();
-    if (!r) return;
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
-    const std::string low = to_lower_v5(key);
-    const float h = sz * 0.5f;
-
-    if (low.find("audio") != std::string::npos || low.find("sound") != std::string::npos) {
-        // Speaker + sound waves
-        ui.fill(cx - h * 0.85f, cy - h * 0.32f, h * 0.45f, h * 0.64f, c);
-        SDL_RenderLine(r, cx - h * 0.4f, cy - h * 0.32f, cx + h * 0.1f, cy - h * 0.72f);
-        SDL_RenderLine(r, cx + h * 0.1f, cy - h * 0.72f, cx + h * 0.1f, cy + h * 0.72f);
-        SDL_RenderLine(r, cx + h * 0.1f, cy + h * 0.72f, cx - h * 0.4f, cy + h * 0.32f);
-        SDL_RenderLine(r, cx + h * 0.42f, cy - h * 0.38f, cx + h * 0.52f, cy);
-        SDL_RenderLine(r, cx + h * 0.52f, cy, cx + h * 0.42f, cy + h * 0.38f);
-        SDL_RenderLine(r, cx + h * 0.70f, cy - h * 0.62f, cx + h * 0.84f, cy);
-        SDL_RenderLine(r, cx + h * 0.84f, cy, cx + h * 0.70f, cy + h * 0.62f);
-    } else if (low.find("screen") != std::string::npos || low.find("display") != std::string::npos || low.find("layar") != std::string::npos) {
-        // Monitor frame + stand
-        ui.frame(cx - h * 0.88f, cy - h * 0.65f, h * 1.76f, h * 1.12f, c);
-        ui.fill(cx - h * 0.12f, cy + h * 0.47f, h * 0.24f, h * 0.28f, c);
-        ui.fill(cx - h * 0.48f, cy + h * 0.72f, h * 0.96f, h * 0.14f, c);
-    } else if (low.find("picture") != std::string::npos || low.find("quality") != std::string::npos || low.find("gambar") != std::string::npos) {
-        // Sun / contrast icon
-        ui.fill_circle(cx, cy, h * 0.42f, c);
-        for (int i = 0; i < 8; ++i) {
-            const float a = float(i) * 0.785398f;
-            SDL_RenderLine(r, cx + std::cos(a) * h * 0.62f, cy + std::sin(a) * h * 0.62f,
-                           cx + std::cos(a) * h * 0.92f, cy + std::sin(a) * h * 0.92f);
-        }
-    } else if (low.find("replay") != std::string::npos) {
-        // Play triangle inside frame
-        ui.frame(cx - h * 0.82f, cy - h * 0.62f, h * 1.64f, h * 1.24f, c);
-        SDL_RenderLine(r, cx - h * 0.22f, cy - h * 0.34f, cx + h * 0.38f, cy);
-        SDL_RenderLine(r, cx + h * 0.38f, cy, cx - h * 0.22f, cy + h * 0.34f);
-        SDL_RenderLine(r, cx - h * 0.22f, cy + h * 0.34f, cx - h * 0.22f, cy - h * 0.34f);
-    } else if (low.find("photo") != std::string::npos || low.find("foto") != std::string::npos) {
-        // Camera silhouette
-        ui.frame(cx - h * 0.82f, cy - h * 0.45f, h * 1.64f, h * 1.05f, c);
-        ui.fill(cx - h * 0.32f, cy - h * 0.70f, h * 0.64f, h * 0.25f, c);
-        ui.fill_circle(cx, cy + h * 0.08f, h * 0.32f, c);
-    } else if (low.find("2p") != std::string::npos || low.find("split") != std::string::npos || low.find("battle") != std::string::npos) {
-        // Split-screen 2P icon
-        ui.frame(cx - h * 0.85f, cy - h * 0.62f, h * 1.70f, h * 1.24f, c);
-        ui.fill(cx - h * 0.85f, cy - 0.6f, h * 1.70f, 1.2f, c);
-    } else if (low.find("lan") != std::string::npos || low.find("net") != std::string::npos) {
-        // Network nodes
-        ui.frame(cx - h * 0.25f, cy - h * 0.75f, h * 0.50f, h * 0.42f, c);
-        ui.frame(cx - h * 0.82f, cy + h * 0.22f, h * 0.48f, h * 0.42f, c);
-        ui.frame(cx + h * 0.34f, cy + h * 0.22f, h * 0.48f, h * 0.42f, c);
-        SDL_RenderLine(r, cx, cy - h * 0.33f, cx, cy + h * 0.02f);
-        SDL_RenderLine(r, cx - h * 0.58f, cy + h * 0.02f, cx + h * 0.58f, cy + h * 0.02f);
-        SDL_RenderLine(r, cx - h * 0.58f, cy + h * 0.02f, cx - h * 0.58f, cy + h * 0.22f);
-        SDL_RenderLine(r, cx + h * 0.58f, cy + h * 0.02f, cx + h * 0.58f, cy + h * 0.22f);
-    } else if (low.find("course") != std::string::npos || low.find("track") != std::string::npos) {
-        // Circuit loop
-        ui.frame(cx - h * 0.72f, cy - h * 0.52f, h * 1.44f, h * 1.04f, c);
-        ui.fill_circle(cx - h * 0.3f, cy - h * 0.52f, 2.0f, c);
-    } else if (low.find("controller") != std::string::npos || low.find("setting") != std::string::npos) {
-        // Sliders
-        for (int i = -1; i <= 1; ++i) {
-            const float ly = cy + float(i) * h * 0.50f;
-            SDL_RenderLine(r, cx - h * 0.78f, ly, cx + h * 0.78f, ly);
-            const float kx = cx + (i == 0 ? h * 0.32f : -h * 0.28f);
-            ui.fill_circle(kx, ly, 2.2f, c);
-        }
-    } else {
-        // Motorsport checkered flag / steering wheel default
-        ui.frame(cx - h * 0.72f, cy - h * 0.62f, h * 1.44f, h * 1.24f, c);
-        ui.fill(cx - h * 0.72f, cy - h * 0.62f, h * 0.72f, h * 0.62f, c);
-        ui.fill(cx, cy, h * 0.72f, h * 0.62f, c);
-    }
-}
-
 // Draw a GT4 4-word color chip natively as a clean pill / bar
 void draw_chip_words(Ui& ui, const std::array<u32, 4>& word, const UiRect& dst) {
     int n = 0;
@@ -4998,7 +4922,7 @@ void DspecMenuUi::render_quick_tune(App& app, Runtime& rt, LiveWidget& page, Ui&
 }
 
 // ============================================================================
-// 5. OptionRoot — Opsi A: Grid Kartu Kaca Gelap (3 Groups in 1 Obsidian Screen)
+// 5. OptionRoot — Opsi 2: F1 Pit Wall System Setup (3-Column + Smooth Scroll)
 // ============================================================================
 namespace {
 
@@ -5011,6 +4935,18 @@ struct OptionGroup {
         int flat_index = 0;
     };
     std::vector<Tile> tiles;
+};
+
+struct OptionAtlasIcon {
+    int row = 3;
+    int col = 10;
+};
+
+struct OptionModuleMeta {
+    std::string subtitle;
+    std::string description;
+    std::array<std::string, 4> includes;
+    int include_count = 0;
 };
 
 std::vector<OptionGroup> collect_option_groups(Runtime& rt, LiveWidget& page, std::vector<std::shared_ptr<LiveWidget>>& flat_tiles) {
@@ -5046,6 +4982,297 @@ std::vector<OptionGroup> collect_option_groups(Runtime& rt, LiveWidget& page, st
     return groups;
 }
 
+std::string option_cat_display_title(const std::string& raw) {
+    const std::string u = to_upper_v5(trim_v5(raw));
+    if (u == "GENERAL") return dspec::tr("GENERAL", "UMUM");
+    if (u == "ARCADE MODE" || u == "ARCADE") return dspec::tr("ARCADE MODE", "MODE ARKADE");
+    if (u == "PHOTO MODE" || u == "PHOTO") return dspec::tr("PHOTO MODE", "MODE FOTO");
+    if (u == "CONTROLLERS" || u == "CONTROLLER") return dspec::tr("CONTROLLERS", "KONTROLER");
+    if (u == "MISCELLANEOUS" || u == "MISC") return dspec::tr("MISCELLANEOUS", "LAIN-LAIN");
+    return u;
+}
+
+OptionAtlasIcon option_category_atlas_icon(const std::string& title) {
+    const std::string low = to_lower_v5(title);
+    if (low.find("general") != std::string::npos || low.find("umum") != std::string::npos) return {3, 0};
+    if (low.find("arcade") != std::string::npos || low.find("arkade") != std::string::npos) return {2, 7};
+    if (low.find("photo") != std::string::npos || low.find("foto") != std::string::npos) return {3, 8};
+    if (low.find("control") != std::string::npos || low.find("pad") != std::string::npos || low.find("steer") != std::string::npos)
+        return {3, 9};
+    return {3, 10};
+}
+
+OptionAtlasIcon option_tile_atlas_icon(const std::string& key, const std::string& group_title) {
+    const std::string low = to_lower_v5(key);
+    const std::string glow = to_lower_v5(group_title);
+    auto has = [&](const char* s) { return low.find(s) != std::string::npos; };
+
+    if (has("2p") || has("2-player") || has("split") || has("battle")) return {3, 5};
+    if (has("lan") || has("net") || has("multi")) return {3, 6};
+    if (has("course") || has("track") || has("regist")) return {3, 7};
+    if (has("photo") || has("camera") || has("lab") || has("foto") || has("print")) return {3, 8};
+    if (has("picture") || has("quality") || has("color") || has("bright") || has("flicker") || has("gambar")) return {3, 3};
+    if (has("screen") || has("display") || has("monitor") || has("aspect") || has("layar")) return {3, 2};
+    if (has("sound") || has("audio") || has("bgm") || has("music") || has("volume") || has("suara")) return {3, 4};
+    if (has("replay")) return {3, 1};
+    if (has("unit") || has("speed") || has("metric") || has("mph") || has("km")) return {3, 11};
+    if (has("autosave") || has("auto_save") || has("save") || has("memory") || has("memcard")) return {3, 12};
+    if (has("opening") || has("movie") || has("demo") || has("intro") || has("video") || has("cinema")) return {3, 13};
+    if (has("lang") || has("locale") || has("region") || has("bahasa")) return {3, 14};
+    if (has("utility") || has("data") || has("storage") || has("file") || has("credit") || has("record") || has("clear") || has("reset"))
+        return {3, 15};
+    if (has("control") || has("pad") || has("wheel") || has("steer") || has("dualshock") || has("button") || has("key") ||
+        (has("setting") && glow.find("control") != std::string::npos))
+        return {3, 9};
+    if (has("spec") || has("misc") || has("secret") || has("mod") || has("cheat") || has("extra") || has("prize") || has("random"))
+        return {3, 10};
+    if (has("race") || has("arcade") || has("balap")) return {3, 0};
+    if (glow.find("misc") != std::string::npos) return {3, 10};
+    return {3, 0};
+}
+
+OptionModuleMeta describe_option_module(const std::string& label, const std::string& key, const std::string& group_title) {
+    const std::string low = to_lower_v5(label + " " + key);
+    const std::string glow = to_lower_v5(group_title);
+    auto has = [&](const char* s) { return low.find(s) != std::string::npos; };
+
+    if (has("2p") || has("2-player") || has("battle") || has("split")) {
+        return {
+            dspec::tr("Split-screen rules, time limit & handicap", "Aturan split-screen, batas waktu & handicap"),
+            dspec::tr("Configure local 2-player head-to-head race settings including tire wear, time limit, boost, and split-screen display.",
+                      "Atur balapan lokal 2-pemain termasuk keausan ban, batas waktu, boost, dan tampilan layar terpisah."),
+            {{dspec::tr("Time Limit & Lap Count", "Batas Waktu & Jumlah Lap"),
+              dspec::tr("Tire Damage & Fuel Wear", "Keausan Ban & Bahan Bakar"),
+              dspec::tr("Boost & Catch-Up Balance", "Keseimbangan Boost & Catch-Up"),
+              dspec::tr("2P Handicap Rules", "Aturan Handicap 2P")}},
+            4,
+        };
+    }
+    if (has("lan") || has("net")) {
+        return {
+            dspec::tr("Multi-monitor, host IP & local network", "Multi-monitor, host IP & jaringan lokal"),
+            dspec::tr("Adjust local network race parameters, host/client role, and multi-screen synchronization for LAN sessions.",
+                      "Sesuaikan parameter balapan jaringan lokal, peran host/klien, dan sinkronisasi multi-layar LAN."),
+            {{dspec::tr("LAN Race Host & Client", "Host & Klien Balap LAN"),
+              dspec::tr("Multi-Monitor View Angle", "Sudut Pandang Multi-Monitor"),
+              dspec::tr("Network Packet Sync", "Sinkronisasi Paket Jaringan"),
+              dspec::tr("Room Entry Rules", "Aturan Masuk Ruangan")}},
+            4,
+        };
+    }
+    if (has("course") || has("regist")) {
+        return {
+            dspec::tr("Manage unlocked tracks for Arcade roster", "Kelola daftar sirkuit aktif di mode Arkade"),
+            dspec::tr("Select and manage which circuits appear in quick Arcade Mode lists and favorite track rotations.",
+                      "Pilih dan kelola sirkuit mana saja yang tampil di daftar Mode Arkade dan rotasi lintasan favorit."),
+            {{dspec::tr("Arcade Track Pool", "Daftar Sirkuit Arkade"),
+              dspec::tr("Reverse Course Visibility", "Tampilan Lintasan Terbalik"),
+              dspec::tr("Category Organization", "Pengelompokan Kategori"),
+              ""}},
+            3,
+        };
+    }
+    if (has("arcade") && !has("race")) {
+        return {
+            dspec::tr("AI difficulty, tire wear, laps & penalties", "Kesulitan AI, keausan ban, lap & penalti"),
+            dspec::tr("Customize global Arcade Mode racing rules including default lap count, tire wear rate, AI pace, and time penalties.",
+                      "Sesuaikan aturan global Mode Arkade seperti jumlah lap default, keausan ban, pace AI, dan penalti waktu."),
+            {{dspec::tr("Default Lap Count", "Jumlah Lap Default"),
+              dspec::tr("Tire Wear & Fuel Rate", "Laju Keausan Ban & BBM"),
+              dspec::tr("Penalty & Wall Collision", "Penalti & Tabrakan Dinding"),
+              dspec::tr("AI Difficulty Preset", "Preset Kesulitan AI")}},
+            4,
+        };
+    }
+    if (has("replay")) {
+        return {
+            dspec::tr("Replay cameras, cinema HUD & playback", "Kamera replay, HUD sinema & kontrol putar"),
+            dspec::tr("Configure replay display mode, telemetry overlay, camera switching, and playback behavior during race replays.",
+                      "Atur tampilan replay, overlay telemetri, perpindahan kamera, serta kamera FPV Cinema Drone saat memutar ulang balapan."),
+            {{dspec::tr("Replay Display & HUD Mode", "Mode Tampilan & HUD Replay"),
+              dspec::tr("Trackside & Chase Cameras", "Kamera Sirkuit & Chase"),
+              dspec::tr("FPV Cinema Drone (R1 / L1)", "FPV Cinema Drone (R1 / L1)"),
+              dspec::tr("Theater Playback Rules", "Aturan Putar Replay Theater")}},
+            4,
+        };
+    }
+    if (has("picture") || has("quality")) {
+        return {
+            dspec::tr("Color correction, sharpness & brightness", "Koreksi warna, ketajaman & kecerahan"),
+            dspec::tr("Fine-tune racing and replay image tone, exposure balance, sharpness, and color correction filters.",
+                      "Atur detail warna balapan dan replay, keseimbangan eksposur, ketajaman gambar, serta filter tampilan."),
+            {{dspec::tr("Race Color Correction", "Koreksi Warna Balapan"),
+              dspec::tr("Replay Color Tone", "Tone Warna Replay"),
+              dspec::tr("Brightness & Contrast", "Kecerahan & Kontras"),
+              dspec::tr("Sharpness & Flicker Filter", "Ketajaman & Filter Flicker")}},
+            4,
+        };
+    }
+    if (has("screen") || has("display")) {
+        return {
+            dspec::tr("Aspect ratio, screen position & output", "Rasio aspek, posisi layar & output video"),
+            dspec::tr("Calibrate screen alignment, widescreen aspect ratio, and video output mode for crisp display framing.",
+                      "Kalibrasi posisi layar, rasio widescreen 16:9, serta mode output video agar tampilan pas dan tajam."),
+            {{dspec::tr("Aspect Ratio (4:3 / 16:9)", "Rasio Aspek (4:3 / 16:9)"),
+              dspec::tr("Horizontal / Vertical Shift", "Geser Horizontal / Vertikal"),
+              dspec::tr("Video Output Format", "Format Output Video"),
+              ""}},
+            3,
+        };
+    }
+    if (has("sound") || has("audio") || has("bgm")) {
+        return {
+            dspec::tr("Race BGM, menu music, engine & audio mix", "BGM balap, musik menu, mesin & mix audio"),
+            dspec::tr("Balance race soundtrack, menu background music, engine and tire sound effects, and stereo/surround audio output.",
+                      "Seimbangkan volume musik balap, musik menu, suara mesin & ban, serta mode output stereo/surround."),
+            {{dspec::tr("Race & Menu BGM Volume", "Volume BGM Balap & Menu"),
+              dspec::tr("Engine & Tire SFX Level", "Level Suara Mesin & Ban"),
+              dspec::tr("Playlist & Track Order", "Playlist & Urutan Lagu"),
+              dspec::tr("Stereo / Surround Output", "Output Stereo / Surround")}},
+            4,
+        };
+    }
+    if (has("photo") || has("lab") || has("camera")) {
+        return {
+            dspec::tr("Photo quality, aspect ratio & USB export", "Kualitas foto, rasio aspek & ekspor gambar"),
+            dspec::tr("Set output resolution, JPEG compression quality, aspect framing, and storage behavior for Photo Travel & Photo Drive.",
+                      "Atur resolusi output, kualitas kompresi foto, rasio bingkai, serta penyimpanan untuk Photo Travel & Photo Drive."),
+            {{dspec::tr("Image Quality & Resolution", "Kualitas & Resolusi Gambar"),
+              dspec::tr("Photo Aspect Ratio", "Rasio Aspek Foto"),
+              dspec::tr("Shutter & Save Destination", "Shutter & Folder Simpan"),
+              ""}},
+            3,
+        };
+    }
+    if (has("control") || has("pad") || has("wheel") || (has("setting") && glow.find("control") != std::string::npos)) {
+        return {
+            dspec::tr("Button mapping, vibration & steering wheel", "Pemetaan tombol, getar & setir balap"),
+            dspec::tr("Remap controller buttons, analog deadzones, vibration feedback, and steering wheel force feedback preferences.",
+                      "Atur ulang tombol kontroler, sensitivitas analog, getaran, serta pengaturan setir & pedal balap."),
+            {{dspec::tr("Controller Button Mapping", "Pemetaan Tombol Kontroler"),
+              dspec::tr("Throttle / Brake Sensitivity", "Sensitivitas Gas & Rem"),
+              dspec::tr("Vibration & Feedback", "Getaran & Force Feedback"),
+              dspec::tr("Steering Assist Preset", "Preset Bantuan Kemudi")}},
+            4,
+        };
+    }
+    if (has("unit") || has("speed")) {
+        return {
+            dspec::tr("Speed, power, torque & distance units", "Satuan kecepatan, tenaga, torsi & jarak"),
+            dspec::tr("Switch measurement units across HUD, dealership specs, and telemetry between KM/H or MPH and HP, PS, or kW.",
+                      "Ubah satuan pengukuran pada HUD, dealer, dan telemetri antara KM/H atau MPH serta HP, PS, atau kW."),
+            {{dspec::tr("Speed (KM/H / MPH)", "Kecepatan (KM/H / MPH)"),
+              dspec::tr("Power (HP / PS / BHP / kW)", "Tenaga (HP / PS / BHP / kW)"),
+              dspec::tr("Torque (kgf.m / ft-lb / Nm)", "Torsi (kgf.m / ft-lb / Nm)"),
+              ""}},
+            3,
+        };
+    }
+    if (has("autosave") || has("save") || has("memory")) {
+        return {
+            dspec::tr("Automatic save triggers & save behavior", "Pemicu simpan otomatis & keamanan save"),
+            dspec::tr("Control when Gran Turismo 4 automatically writes progress to your save data after races, purchases, and car changes.",
+                      "Atur kapan Gran Turismo 4 menyimpan progres otomatis ke data save setelah balapan, pembelian, atau ganti mobil."),
+            {{dspec::tr("Auto-Save On / Restricted", "Auto-Save Aktif / Terbatas"),
+              dspec::tr("Post-Race Progress Sync", "Simpan Progres Pasca-Balap"),
+              dspec::tr("Car Change Protection", "Proteksi Saat Ganti Mobil"),
+              ""}},
+            3,
+        };
+    }
+    if (has("opening") || has("movie") || has("demo")) {
+        return {
+            dspec::tr("Intro cinema playback & attract demos", "Pemutaran intro sinema & demo otomatis"),
+            dspec::tr("Toggle the GT4 opening movie on startup and configure idle attract-mode demonstration intervals on the title screen.",
+                      "Aktifkan atau lewati video pembuka GT4 saat booting serta atur interval demo otomatis di layar judul."),
+            {{dspec::tr("Startup Opening Movie", "Video Pembuka Saat Boot"),
+              dspec::tr("Title Idle Demo Timer", "Timer Demo Layar Judul"),
+              dspec::tr("Replay Attract Rotation", "Rotasi Demo Replay"),
+              ""}},
+            3,
+        };
+    }
+    if (has("spec") || has("secret") || has("random") || has("prize") || has("mod")) {
+        return {
+            dspec::tr("Spec II gameplay tweaks & custom options", "Pengaturan khusus & fitur ekstra Spec II"),
+            dspec::tr("Access Gran Turismo 4 Spec II enhanced gameplay switches, economy options, and custom quality-of-life features.",
+                      "Akses sakelar fitur khusus Gran Turismo 4 Spec II, opsi ekonomi, dan peningkatan kualitas bermain."),
+            {{dspec::tr("Spec II Gameplay Switches", "Sakelar Fitur Spec II"),
+              dspec::tr("Prize & Event Randomizer", "Acak Hadiah & Event"),
+              dspec::tr("HUD & Camera Enhancements", "Peningkatan HUD & Kamera"),
+              ""}},
+            3,
+        };
+    }
+    if (has("race")) {
+        return {
+            dspec::tr("HUD display, lap counter & race info", "Tampilan HUD, penghitung lap & info balap"),
+            dspec::tr("Configure on-screen HUD elements, split timers, race map, ghost car visibility, and driving display preferences.",
+                      "Atur elemen HUD di layar, catatan waktu sektor, peta sirkuit, visibilitas mobil hantu, serta preferensi tampilan kemudi."),
+            {{dspec::tr("Race Display & HUD Mode", "Mode Tampilan & HUD Balap"),
+              dspec::tr("Lap & Split Time Overlay", "Overlay Lap & Waktu Sektor"),
+              dspec::tr("Ghost Car & Map Visibility", "Mobil Hantu & Peta Sirkuit"),
+              dspec::tr("View & Mirror Settings", "Pengaturan Kamera & Spion")}},
+            4,
+        };
+    }
+    return {
+        dspec::tr("System configuration & gameplay preferences", "Konfigurasi sistem & preferensi permainan"),
+        dspec::tr("Open this module to adjust Gran Turismo 4 Spec II system preferences and save your changes immediately.",
+                  "Buka modul ini untuk menyesuaikan preferensi sistem Gran Turismo 4 Spec II dan simpan perubahan secara langsung."),
+        {{dspec::tr("Live System Parameters", "Parameter Sistem Langsung"),
+          dspec::tr("Saved to Active Profile", "Tersimpan ke Profil Aktif"),
+          dspec::tr("Instant Apply on Exit", "Terapkan Otomatis Saat Keluar"),
+          ""}},
+        3,
+    };
+}
+
+std::vector<std::string> wrap_text_v5(gt3r::FontFace face, float em, const std::string& text, float max_w, int max_lines) {
+    std::vector<std::string> lines;
+    if (text.empty() || max_w <= 12.0f || max_lines <= 0) return lines;
+    std::string cur;
+    size_t i = 0;
+    while (i < text.size()) {
+        while (i < text.size() && (text[i] == ' ' || text[i] == '\n' || text[i] == '\r' || text[i] == '\t')) ++i;
+        if (i >= text.size()) break;
+        size_t j = i;
+        while (j < text.size() && text[j] != ' ' && text[j] != '\n' && text[j] != '\r' && text[j] != '\t') ++j;
+        const std::string word = text.substr(i, j - i);
+        i = j;
+        const std::string cand = cur.empty() ? word : (cur + " " + word);
+        if (dspec::font_width(face, em, cand) <= max_w) {
+            cur = cand;
+        } else {
+            if (!cur.empty()) {
+                lines.push_back(cur);
+                if (int(lines.size()) >= max_lines) {
+                    lines.back() = dspec::font_clip(face, em, lines.back() + " " + word, max_w);
+                    return lines;
+                }
+                cur = word;
+            } else {
+                lines.push_back(dspec::font_clip(face, em, word, max_w));
+                if (int(lines.size()) >= max_lines) return lines;
+            }
+        }
+    }
+    if (!cur.empty() && int(lines.size()) < max_lines) lines.push_back(cur);
+    return lines;
+}
+
+void draw_chevron_right_v5(SDL_Renderer* r, float cx, float cy, float half_h, Color c) {
+    if (!r) return;
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+    const float w = half_h * 0.72f;
+    for (int t = 0; t < 2; ++t) {
+        const float ox = float(t) * 0.7f;
+        SDL_RenderLine(r, cx - w * 0.5f + ox, cy - half_h, cx + w * 0.5f + ox, cy);
+        SDL_RenderLine(r, cx + w * 0.5f + ox, cy, cx - w * 0.5f + ox, cy + half_h);
+    }
+}
+
 } // namespace
 
 DspecMenuUi::Action DspecMenuUi::update_option(App& app, Runtime& rt, LiveWidget& page, const MenuInput& m, bool keys_on) {
@@ -5053,15 +5280,79 @@ DspecMenuUi::Action DspecMenuUi::update_option(App& app, Runtime& rt, LiveWidget
     std::vector<std::shared_ptr<LiveWidget>> flat;
     const auto groups = collect_option_groups(rt, page, flat);
 
+    // Locate currently focused (gi, ci)
+    int gi = -1, ci = -1;
+    const LiveWidget* foc = rt.focused();
+    for (size_t g = 0; g < groups.size(); ++g) {
+        for (size_t c = 0; c < groups[g].tiles.size(); ++c) {
+            if (groups[g].tiles[c].widget.get() == foc) {
+                gi = int(g), ci = int(c);
+                break;
+            }
+        }
+        if (gi >= 0) break;
+    }
+
+    auto switch_cat = [&](int target_g) {
+        if (groups.empty()) return;
+        const int ng = std::clamp(target_g, 0, int(groups.size()) - 1);
+        if (!groups[static_cast<std::size_t>(ng)].tiles.empty()) {
+            rt.set_focus(page, groups[static_cast<std::size_t>(ng)].tiles[0].widget);
+            rt.navigate_sound(page);
+            option_scroll_y_ = 0.0f;
+            option_scroll_target_ = 0.0f;
+            option_last_cat_ = ng;
+        }
+    };
+
     for (const PointerInput::Action& a : app.pointer()) {
         if (!ready) continue;
+        // Touch/mouse drag scroll inside center module list
+        if (a.kind == PointerInput::Action::Kind::Drag) {
+            if (option_list_rect_.w > 0.0f && option_list_rect_.contains(a.sx, a.sy) && option_scroll_max_ > 0.5f) {
+                if (option_drag_y_ >= 0.0f) {
+                    const float dy = a.y - option_drag_y_;
+                    if (std::abs(dy) > 0.15f) {
+                        option_scroll_target_ = std::clamp(option_scroll_target_ - dy, 0.0f, option_scroll_max_);
+                        option_scroll_y_ = option_scroll_target_;
+                        option_drag_moved_ = true;
+                    }
+                }
+                option_drag_y_ = a.y;
+            }
+            continue;
+        }
+        if (a.kind == PointerInput::Action::Kind::DragEnd) {
+            option_drag_y_ = -1.0f;
+            option_drag_moved_ = false;
+            continue;
+        }
+        if (a.kind == PointerInput::Action::Kind::Back) {
+            begin_fade_nav(rt, int(menu::Key::Cancel));
+            return Action::None;
+        }
         if (a.kind == PointerInput::Action::Kind::Click) {
             if (option_back_btn_.w > 0 && option_back_btn_.contains(a.x, a.y)) {
                 begin_fade_nav(rt, int(menu::Key::Cancel));
                 return Action::None;
             }
+            if (option_open_btn_.w > 0 && option_open_btn_.contains(a.x, a.y)) {
+                if (gi < 0 && !flat.empty()) rt.set_focus(page, flat[0]);
+                rt.key(menu::Key::Accept);
+                return Action::None;
+            }
+            if (const gt3r::HitArea* ch = option_cat_hits_.at(a.x, a.y)) {
+                if (ch->id >= 0 && ch->id < int(groups.size())) {
+                    switch_cat(ch->id);
+                    return Action::None;
+                }
+            }
         }
         if (a.kind == PointerInput::Action::Kind::Hover || a.kind == PointerInput::Action::Kind::Click) {
+            if (a.kind == PointerInput::Action::Kind::Click && option_drag_moved_) {
+                option_drag_moved_ = false;
+                continue;
+            }
             if (const gt3r::HitArea* h = option_hits_.at(a.x, a.y)) {
                 if (h->id >= 0 && h->id < int(flat.size())) {
                     const auto& target = flat[static_cast<std::size_t>(h->id)];
@@ -5076,46 +5367,58 @@ DspecMenuUi::Action DspecMenuUi::update_option(App& app, Runtime& rt, LiveWidget
                     }
                 }
             }
-        } else if (a.kind == PointerInput::Action::Kind::Back) {
-            begin_fade_nav(rt, int(menu::Key::Cancel));
-            return Action::None;
         }
     }
 
     if (!ready) return Action::None;
     const int dh = m.horizontal();
     const int dv = m.vertical();
-    const LiveWidget* foc = rt.focused();
 
-    // Locate focused (group_i, col_i)
-    int gi = -1, ci = -1;
-    for (size_t g = 0; g < groups.size(); ++g) {
-        for (size_t c = 0; c < groups[g].tiles.size(); ++c) {
-            if (groups[g].tiles[c].widget.get() == foc) {
-                gi = int(g), ci = int(c);
-                break;
-            }
-        }
-    }
-    if (gi < 0 && !flat.empty() && (dh != 0 || dv != 0)) {
+    if (gi < 0 && !flat.empty() && (dh != 0 || dv != 0 || m.pressed(PadButton::L1) || m.pressed(PadButton::R1))) {
         rt.set_focus(page, flat[0]);
         rt.navigate_sound(page);
         return Action::None;
     }
-    if (gi >= 0) {
-        int ng = gi, nc = ci;
-        if (dh != 0) nc = std::clamp(ci + dh, 0, int(groups[static_cast<std::size_t>(gi)].tiles.size()) - 1);
-        if (dv != 0) {
-            ng = std::clamp(gi + dv, 0, int(groups.size()) - 1);
-            nc = std::min(nc, int(groups[static_cast<std::size_t>(ng)].tiles.size()) - 1);
+
+    // L1 / R1 or D-Pad Left / Right switches categories instantly!
+    if (m.pressed(PadButton::L1) || dh < 0) {
+        if (!groups.empty()) {
+            const int cur_g = std::max(0, gi);
+            const int prev_g = (cur_g > 0) ? (cur_g - 1) : (int(groups.size()) - 1);
+            switch_cat(prev_g);
+            return Action::None;
         }
-        if (ng != gi || nc != ci) {
-            rt.set_focus(page, groups[static_cast<std::size_t>(ng)].tiles[static_cast<std::size_t>(nc)].widget);
+    } else if (m.pressed(PadButton::R1) || dh > 0) {
+        if (!groups.empty()) {
+            const int cur_g = std::max(0, gi);
+            const int next_g = (cur_g + 1) % int(groups.size());
+            switch_cat(next_g);
+            return Action::None;
+        }
+    }
+
+    // D-Pad Up / Down scrolls smoothly within current category and flows naturally into next/prev category!
+    if (dv != 0 && gi >= 0 && !groups.empty()) {
+        const auto& tiles = groups[static_cast<std::size_t>(gi)].tiles;
+        const int next_c = ci + dv;
+        if (next_c >= 0 && next_c < int(tiles.size())) {
+            rt.set_focus(page, tiles[static_cast<std::size_t>(next_c)].widget);
             rt.navigate_sound(page);
+        } else if (dv > 0 && gi + 1 < int(groups.size())) {
+            switch_cat(gi + 1);
+        } else if (dv < 0 && gi > 0) {
+            const int pg = gi - 1;
+            const auto& ptiles = groups[static_cast<std::size_t>(pg)].tiles;
+            if (!ptiles.empty()) {
+                rt.set_focus(page, ptiles.back().widget);
+                rt.navigate_sound(page);
+                option_last_cat_ = pg;
+            }
         }
     }
 
     if (m.pressed(PadButton::Cross) || m.pressed(PadButton::Start)) {
+        if (gi < 0 && !flat.empty()) rt.set_focus(page, flat[0]);
         rt.key(menu::Key::Accept);
     } else if (m.pressed(PadButton::Triangle) || m.pressed(PadButton::Square) || m.pressed(PadButton::Circle)) {
         begin_fade_nav(rt, int(menu::Key::Cancel));
@@ -5124,90 +5427,548 @@ DspecMenuUi::Action DspecMenuUi::update_option(App& app, Runtime& rt, LiveWidget
 }
 
 void DspecMenuUi::render_option(App& app, Runtime& rt, LiveWidget& page, Ui& ui) {
+    option_cat_hits_.clear();
     option_hits_.clear();
+    option_open_btn_ = {};
     option_back_btn_ = {};
+    option_list_rect_ = {};
+
     SDL_Renderer* r = ui.renderer();
     const float W = ui.width(), H = ui.height();
     const UiRect& S = ui.safe();
     const bool touch = app.touch_ui();
+    const dspec::TouchSafeZone sz = dspec::compute_safe_zone(app, ui);
 
-    // 1. Deep obsidian charcoal gradient backdrop (zero PS2 light grey!)
-    ui.fill(0, 0, W, H, Color{10, 12, 18, 255});
-    dspec::draw_grad_v(r, 0, 0, W, H, Color{16, 20, 30, 255}, Color{7, 9, 14, 255});
+    const Tex& bg = load_tex(paddock_bg_, dspec_art::kPaddockGarageBgPng, dspec_art::kPaddockGarageBgPng_size);
+    const Tex& icons = load_tex(brand_icons_, dspec_art::kBrandCentralIconsPng, dspec_art::kBrandCentralIconsPng_size);
+    const Tex& badge = load_tex(gt4_dspec_badge_, dspec_art::kGt4DspecBadgePng, dspec_art::kGt4DspecBadgePng_size);
 
-    // 2. Top Frosted Header Bar
-    constexpr float kTopH = 28.0f;
-    ui.fill(0, 0, W, kTopH, Color{12, 15, 22, 232});
-    ui.fill(0, kTopH, W, 0.8f, Color{255, 255, 255, 36});
-    const float edge_pad = touch ? 64.0f : 16.0f;
+    // 1. Moody Paddock Garage Backdrop + Obsidian Studio Vignette (matches Opsi 2 preview 1:1!)
+    if (bg.tex) {
+        draw_cover(r, bg, 0.0f, 0.0f, W, H);
+    } else {
+        ui.fill(0, 0, W, H, Color{10, 13, 20, 255});
+    }
+    ui.fill(0, 0, W, H, Color{8, 11, 17, 158});
+    dspec::draw_grad_v(r, 0, 0, W, 56.0f, Color{4, 6, 10, 152}, Color{4, 6, 10, 0});
+    dspec::draw_grad_v(r, 0, H - 72.0f, W, 72.0f, Color{4, 6, 10, 0}, Color{4, 6, 10, 198});
 
-    option_back_btn_ = {S.x + edge_pad, 5.0f, 56.0f, 18.0f};
-    draw_aa_fill(r, option_back_btn_.x, option_back_btn_.y, option_back_btn_.w, option_back_btn_.h, 9.0f, Color{255, 255, 255, 16});
-    draw_aa_frame(r, option_back_btn_.x, option_back_btn_.y, option_back_btn_.w, option_back_btn_.h, 9.0f, false, Color{255, 255, 255, 56});
-    ui.text_center_in(option_back_btn_.x, option_back_btn_.w, 9.5f, dspec::tr("< BACK", "< KEMBALI"), Color{230, 236, 246, 242});
-    ui.touch_first(option_back_btn_);
-
-    ui.text_center(9.5f, dspec::tr("GAME OPTIONS", "OPSI GAME"), Color{250, 252, 255, 255});
-    ui.text_right(S.right() - edge_pad, 9.5f, "GT4 D-SPEC 7", Color{176, 186, 206, 226});
-
-    // 3. 3-Group Frosted Glass Icon Card Grid (safe from D-Pad & face buttons)
+    // Collect real GT4 OptionRoot groups & locate active category + module
     std::vector<std::shared_ptr<LiveWidget>> flat;
     const auto groups = collect_option_groups(rt, page, flat);
     const LiveWidget* foc = rt.focused();
-
-    const float gx0 = S.x + (touch ? (S.w > 700.0f ? 124.0f : 88.0f) : 34.0f);
-    const float gx1 = S.right() - (touch ? (S.w > 700.0f ? 124.0f : 88.0f) : 34.0f);
-    const float gw = std::max(260.0f, gx1 - gx0);
-    const float cgap = 8.0f;
-    const int max_cols = 5;
-    const float cw = (gw - cgap * float(max_cols - 1)) / float(max_cols);
-
-    const int ng = std::max(1, int(groups.size()));
-    const float avail_h = H - kTopH - 36.0f;
-    const float ch = std::clamp((avail_h - float(ng) * 20.0f) / float(ng), 44.0f, 62.0f);
-
-    float gy = kTopH + 14.0f;
-    for (const auto& grp : groups) {
-        ui.text(gx0, gy, to_upper_v5(grp.title), Color{156, 168, 190, 228});
-        ui.fill(gx0 + Ui::text_width(to_upper_v5(grp.title)) + 8.0f, gy + 4.0f,
-                std::max(10.0f, gw - Ui::text_width(to_upper_v5(grp.title)) - 8.0f), 0.7f, Color{255, 255, 255, 26});
-        gy += 12.0f;
-
-        for (size_t i = 0; i < grp.tiles.size(); ++i) {
-            const int col = int(i) % max_cols;
-            const int row = int(i) / max_cols;
-            const auto& tile = grp.tiles[i];
-            const bool is_sel = (foc == tile.widget.get());
-            const UiRect card{gx0 + float(col) * (cw + cgap), gy + float(row) * (ch + 7.0f), cw, ch};
-
-            if (is_sel) {
-                draw_aa_fill(r, card.x, card.y, card.w, card.h, 5.5f, Color{244, 247, 252, 252});
-                draw_aa_frame(r, card.x - 1.0f, card.y - 1.0f, card.w + 2.0f, card.h + 2.0f, 6.0f, true, Color{255, 255, 255, 255});
-            } else {
-                draw_aa_fill(r, card.x, card.y, card.w, card.h, 5.5f, Color{18, 23, 33, 220});
-                draw_aa_frame(r, card.x, card.y, card.w, card.h, 5.5f, false, Color{255, 255, 255, 42});
+    int active_cat = 0;
+    int sel_in_cat = 0;
+    int sel_flat = 0;
+    bool found_foc = false;
+    for (size_t g = 0; g < groups.size(); ++g) {
+        for (size_t c = 0; c < groups[g].tiles.size(); ++c) {
+            if (groups[g].tiles[c].widget.get() == foc) {
+                active_cat = int(g);
+                sel_in_cat = int(c);
+                sel_flat = groups[g].tiles[c].flat_index;
+                found_foc = true;
+                break;
             }
-
-            const Color fg = is_sel ? Color{12, 16, 24, 255} : Color{234, 240, 250, 238};
-            draw_option_icon(ui, tile.picture + " " + tile.label, card.x + card.w * 0.5f, card.y + card.h * 0.38f, 18.0f, fg);
-            ui.text_center_in(card.x + 4.0f, card.w - 8.0f, card.bottom() - 13.5f, Ui::clip(tile.label, card.w - 10.0f), fg);
-
-            option_hits_.add(card, tile.flat_index);
-            ui.touch_first(card);
         }
-        const int rows_used = (int(grp.tiles.size()) + max_cols - 1) / max_cols;
-        gy += float(rows_used) * (ch + 7.0f) + 6.0f;
+        if (found_foc) break;
+    }
+    if (!groups.empty()) {
+        active_cat = std::clamp(active_cat, 0, int(groups.size()) - 1);
+        const auto& cur_tiles = groups[static_cast<std::size_t>(active_cat)].tiles;
+        if (!cur_tiles.empty()) {
+            sel_in_cat = std::clamp(sel_in_cat, 0, int(cur_tiles.size()) - 1);
+            sel_flat = cur_tiles[static_cast<std::size_t>(sel_in_cat)].flat_index;
+        }
     }
 
-    // 4. Bottom Frosted Description Strip
-    constexpr float kFootH = 22.0f;
-    const std::string tip = tooltip_of(rt, page);
-    ui.fill(0, H - kFootH, W, kFootH, Color{11, 14, 20, 230});
-    ui.fill(0, H - kFootH, W, 0.8f, Color{255, 255, 255, 34});
-    ui.text_center(H - kFootH + 7.0f,
-                   !tip.empty() ? Ui::clip(tip, W - 40.0f)
-                                : dspec::tr("{Cross} OPEN SETTING     {Triangle} BACK", "{Cross} BUKA PENGATURAN     {Triangle} KEMBALI"),
-                   Color{224, 232, 244, 238});
+    const std::string active_cat_label =
+        !groups.empty() ? option_cat_display_title(groups[static_cast<std::size_t>(active_cat)].title) : dspec::tr("GENERAL", "UMUM");
+    const int active_mod_count =
+        !groups.empty() ? int(groups[static_cast<std::size_t>(active_cat)].tiles.size()) : 0;
+
+    // 2. Top-Left Slanted F1 Pit Wall Header Banner (Touch-Safe — identical DNA to QuickGrid & QuickTune!)
+    {
+        const float ban_y = 6.0f;
+        const float shield_h = 30.0f;
+        const float title_h = 21.0f;
+        const float sub_h = 13.0f;
+        const float slant_s = 10.5f;
+        const float slant_t = 7.5f;
+        const float slant_u = 4.5f;
+        const float shield_top_r = 74.0f;
+        const float shield_bot_r = shield_top_r - slant_s;
+        const float seam_mid_x = shield_top_r - slant_s * (title_h / shield_h);
+
+        const std::string pre_lbl = dspec::tr("GAME OPTIONS", "OPSI GAME");
+        const std::string sep_lbl = " // ";
+        const std::string suf_lbl = dspec::tr("SYSTEM", "SISTEM");
+        const float w_pre = dspec::font_width(gt3r::FontFace::Title, 11.8f, pre_lbl);
+        const float w_sep = dspec::font_width(gt3r::FontFace::Title, 11.8f, sep_lbl);
+        const float w_suf = dspec::font_width(gt3r::FontFace::Title, 11.8f, suf_lbl);
+        const float max_title_r = touch ? (W * 0.41f - 4.0f) : (W * 0.56f);
+        const float title_tx = shield_top_r + 9.0f;
+        const float title_top_r = std::min(max_title_r, title_tx + w_pre + w_sep + w_suf + 20.0f);
+        const float title_bot_r = title_top_r - slant_t;
+
+        // 2a. Hanging slanted sub-banner ("CATEGORY: GENERAL — 5 MODULES")
+        char sub_buf[96];
+        if (dspec::is_id()) {
+            std::snprintf(sub_buf, sizeof(sub_buf), "KATEGORI: %s - %d MODUL", active_cat_label.c_str(), active_mod_count);
+        } else {
+            std::snprintf(sub_buf, sizeof(sub_buf), "CATEGORY: %s - %d %s", active_cat_label.c_str(), active_mod_count,
+                          active_mod_count == 1 ? "MODULE" : "MODULES");
+        }
+        const float sub_y0 = ban_y + title_h;
+        const float sub_y1 = sub_y0 + sub_h;
+        const float sub_l_top = seam_mid_x + 1.0f;
+        const float sub_l_bot = shield_bot_r - 1.5f;
+        const float max_sub_w = std::max(96.0f, max_title_r - sub_l_top - 14.0f);
+        const std::string clipped_sub = dspec::font_clip(gt3r::FontFace::Title, 7.6f, sub_buf, max_sub_w);
+        const float sub_r_top = sub_l_top + dspec::font_width(gt3r::FontFace::Title, 7.6f, clipped_sub) + 18.0f;
+        const float sub_r_bot = sub_r_top - slant_u;
+
+        draw_slanted_quad_v(r, sub_l_top, sub_r_top, sub_l_bot, sub_r_bot, sub_y0, sub_y1,
+                            Color{26, 32, 42, 224}, Color{16, 20, 28, 228});
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, 255, 255, 255, 44);
+        SDL_RenderLine(r, sub_l_bot, sub_y1, sub_r_bot, sub_y1);
+        SDL_RenderLine(r, sub_r_top, sub_y0, sub_r_bot, sub_y1);
+        dspec::font_draw(ui, gt3r::FontFace::Title, 7.6f, sub_l_top + 7.0f,
+                         sub_y0 + (sub_h - dspec::font_cap(gt3r::FontFace::Title, 7.6f)) * 0.5f,
+                         clipped_sub, Color{226, 234, 246, 242});
+
+        // 2b. Right slanted title bar
+        draw_slanted_quad_v(r, shield_top_r, title_top_r, seam_mid_x, title_bot_r, ban_y, ban_y + title_h,
+                            Color{22, 27, 36, 242}, Color{11, 14, 20, 246});
+        SDL_SetRenderDrawColor(r, 255, 255, 255, 48);
+        SDL_RenderLine(r, seam_mid_x, ban_y + title_h, title_bot_r, ban_y + title_h);
+        SDL_RenderLine(r, title_top_r, ban_y, title_bot_r, ban_y + title_h);
+
+        const float title_ty = ban_y + 1.5f + (title_h - dspec::font_cap(gt3r::FontFace::Title, 11.8f)) * 0.5f;
+        dspec::font_draw(ui, gt3r::FontFace::Title, 11.8f, title_tx, title_ty, pre_lbl, Color{250, 252, 255, 255});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 11.8f, title_tx + w_pre, title_ty, sep_lbl, Color{138, 150, 170, 226});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 11.8f, title_tx + w_pre + w_sep, title_ty, suf_lbl, Color{250, 252, 255, 255});
+
+        // 2c. Left dark slanted badge shield (GT4 D-SPEC 7)
+        draw_slanted_quad_v(r, 0.0f, shield_top_r, 0.0f, shield_bot_r, ban_y, ban_y + shield_h,
+                            Color{26, 32, 42, 246}, Color{11, 14, 20, 250});
+        SDL_SetRenderDrawColor(r, 255, 255, 255, 58);
+        SDL_RenderLine(r, 0.0f, ban_y + shield_h, shield_bot_r, ban_y + shield_h);
+        SDL_RenderLine(r, shield_top_r, ban_y, shield_bot_r, ban_y + shield_h);
+        if (badge.tex) {
+            SDL_SetTextureColorMod(badge.tex, 255, 255, 255);
+            SDL_SetTextureAlphaMod(badge.tex, 255);
+            const SDL_FRect bdst{10.0f, ban_y + 3.2f, 50.0f, 25.0f};
+            SDL_RenderTexture(r, badge.tex, nullptr, &bdst);
+        }
+
+        // 2d. Continuous F1 Crimson Top Stripe
+        draw_slanted_quad_v(r, 0.0f, title_top_r, 0.0f, title_top_r - 0.8f, ban_y, ban_y + 2.0f,
+                            Color{232, 42, 52, 252}, Color{206, 32, 42, 248});
+    }
+
+    // 3. Centered 3-Column F1 Pit Wall Stage (CATEGORIES | ACTIVE SETTINGS | MODULE DETAIL)
+    const float safe_l = touch ? sz.lower_left : (S.x + 24.0f);
+    const float safe_r = touch ? sz.lower_right : (S.right() - 24.0f);
+    const float max_total_w = touch ? std::max(430.0f, (safe_r - safe_l) + 124.0f) : (W - 60.0f);
+    const float total_w = std::min(max_total_w, 584.0f);
+    const float col_gap = 7.0f;
+    const float usable_w = total_w - col_gap * 2.0f;
+    const float left_w = std::round(usable_w * 0.235f);
+    const float right_w = std::round(usable_w * 0.310f);
+    const float mid_w = usable_w - left_w - right_w;
+
+    const float dock_h = 28.0f;
+    const float dock_y = H - 17.0f - dock_h - 6.0f;
+    const float main_y = 58.0f;
+    const float main_h = std::min(206.0f, std::max(166.0f, dock_y - main_y - 10.0f));
+    const float main_x = (W - total_w) * 0.5f;
+
+    auto draw_glass_card = [&](const UiRect& box) {
+        draw_aa_fill(r, box.x + 2.0f, box.y + 5.0f, box.w, box.h, 6.0f, Color{0, 0, 0, 118});
+        draw_aa_fill(r, box.x, box.y, box.w, box.h, 5.5f, Color{14, 18, 26, 224});
+        dspec::draw_grad_v(r, box.x + 1.0f, box.y + 1.0f, box.w - 2.0f, 24.0f,
+                           Color{255, 255, 255, 10}, Color{255, 255, 255, 0});
+        draw_aa_frame(r, box.x, box.y, box.w, box.h, 5.5f, false, Color{255, 255, 255, 52});
+    };
+
+    // --- 3A. LEFT COLUMN: CATEGORIES ---
+    {
+        const UiRect lp{main_x, main_y, left_w, main_h};
+        draw_glass_card(lp);
+
+        const float pad = 8.0f;
+        dspec::font_draw(ui, gt3r::FontFace::Title, 8.6f, lp.x + pad, lp.y + 8.0f,
+                         dspec::tr("CATEGORIES", "KATEGORI"), Color{168, 180, 200, 232});
+        ui.fill(lp.x + pad, lp.y + 21.0f, lp.w - pad * 2.0f, 0.7f, Color{255, 255, 255, 28});
+
+        const int ng = int(groups.size());
+        const float y0 = lp.y + 26.5f;
+        const float avail_h = lp.bottom() - y0 - 8.0f;
+        const float rgap = 4.5f;
+        const float row_h = (ng > 0) ? std::clamp((avail_h - rgap * float(std::max(0, ng - 1))) / float(std::max(5, ng)), 20.0f, 26.5f) : 25.0f;
+
+        for (int g = 0; g < ng; ++g) {
+            const auto& grp = groups[static_cast<std::size_t>(g)];
+            const bool is_act = (g == active_cat);
+            const UiRect cr{lp.x + pad, y0 + float(g) * (row_h + rgap), lp.w - pad * 2.0f, row_h};
+            if (cr.bottom() > lp.bottom() - 3.0f) break;
+
+            if (is_act) {
+                draw_aa_frame(r, cr.x - 1.3f, cr.y - 1.3f, cr.w + 2.6f, cr.h + 2.6f, 5.2f, true, Color{255, 255, 255, 64});
+                draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.2f, Color{240, 244, 252, 252});
+                // Crisp vertical crimson red accent bar tucked inside left edge (matches preview 1:1!)
+                ui.fill(cr.x + 1.0f, cr.y + 3.0f, 2.8f, cr.h - 6.0f, Color{232, 42, 52, 255});
+            } else {
+                draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.2f, Color{24, 30, 42, 208});
+                draw_aa_frame(r, cr.x, cr.y, cr.w, cr.h, 4.2f, false, Color{255, 255, 255, 34});
+            }
+
+            const Color fg = is_act ? Color{14, 18, 26, 255} : Color{226, 234, 246, 235};
+            const OptionAtlasIcon ic = option_category_atlas_icon(grp.title);
+            const float ico_s = 12.5f;
+            draw_brand_icon_tinted(r, icons.tex, ic.col, ic.row,
+                                   SDL_FRect{cr.x + 7.5f, cr.y + (cr.h - ico_s) * 0.5f, ico_s, ico_s}, fg);
+
+            // Count badge on right
+            char cbuf[16];
+            std::snprintf(cbuf, sizeof(cbuf), "%d", int(grp.tiles.size()));
+            const float bw = 15.0f, bh = 13.5f;
+            const UiRect bdg{cr.right() - bw - 4.5f, cr.y + (cr.h - bh) * 0.5f, bw, bh};
+            draw_aa_fill(r, bdg.x, bdg.y, bdg.w, bdg.h, 3.0f,
+                         is_act ? Color{198, 208, 224, 220} : Color{14, 18, 26, 180});
+            draw_aa_frame(r, bdg.x, bdg.y, bdg.w, bdg.h, 3.0f, false,
+                          is_act ? Color{130, 142, 162, 140} : Color{255, 255, 255, 30});
+            dspec::font_center_in(ui, gt3r::FontFace::Title, 7.6f, bdg.x, bdg.w,
+                                  bdg.y + (bdg.h - dspec::font_cap(gt3r::FontFace::Title, 7.6f)) * 0.5f,
+                                  cbuf, is_act ? Color{20, 26, 38, 255} : Color{176, 188, 208, 235});
+
+            const float tx = cr.x + 24.0f;
+            const float max_tw = std::max(28.0f, bdg.x - tx - 4.0f);
+            const std::string cat_disp = dspec::font_clip(gt3r::FontFace::Title, 8.8f, option_cat_display_title(grp.title), max_tw);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 8.8f, tx,
+                             cr.y + (cr.h - dspec::font_cap(gt3r::FontFace::Title, 8.8f)) * 0.5f,
+                             cat_disp, fg);
+
+            option_cat_hits_.add(cr, g);
+            ui.touch_first(cr);
+        }
+    }
+
+    // --- 3B. CENTER COLUMN: ACTIVE CATEGORY SETTINGS (SMOOTH SCROLL + CLIP RECT!) ---
+    const OptionGroup::Tile* focused_tile = nullptr;
+    {
+        const UiRect mp{main_x + left_w + col_gap, main_y, mid_w, main_h};
+        draw_glass_card(mp);
+
+        const float pad = 9.0f;
+        const std::string mid_hdr = dspec::is_id()
+                                        ? ("PENGATURAN " + active_cat_label)
+                                        : (active_cat_label + " SETTINGS");
+        dspec::font_draw(ui, gt3r::FontFace::Title, 8.6f, mp.x + pad, mp.y + 8.0f,
+                         dspec::font_clip(gt3r::FontFace::Title, 8.6f, mid_hdr, mp.w - pad * 2.0f),
+                         Color{168, 180, 200, 232});
+        ui.fill(mp.x + pad, mp.y + 21.0f, mp.w - pad * 2.0f, 0.7f, Color{255, 255, 255, 28});
+
+        const float sb_w = 3.2f;
+        const float sb_gap = 6.0f;
+        const float list_x = mp.x + pad;
+        const float list_y = mp.y + 25.5f;
+        const float list_w = mp.w - pad * 2.0f - sb_w - sb_gap;
+        const float list_h = std::max(40.0f, mp.bottom() - list_y - 7.0f);
+        option_list_rect_ = {list_x, list_y, list_w, list_h};
+
+        if (!groups.empty()) {
+            const auto& grp = groups[static_cast<std::size_t>(active_cat)];
+            const auto& tiles = grp.tiles;
+            const int nt = int(tiles.size());
+            const float rgap = 4.5f;
+            // Size rows so 5 items fit cleanly on screen, and 6+ items scroll smoothly!
+            const float row_h = std::clamp((list_h - rgap * 4.0f) / 5.0f, 27.0f, 33.5f);
+            const float content_h = (nt > 0) ? (float(nt) * row_h + float(std::max(0, nt - 1)) * rgap) : 0.0f;
+            option_scroll_max_ = std::max(0.0f, content_h - list_h);
+
+            // Snap scroll to top on category change; auto-scroll smoothly when focus moves
+            if (option_last_cat_ != active_cat) {
+                option_last_cat_ = active_cat;
+                option_scroll_target_ = 0.0f;
+                option_scroll_y_ = 0.0f;
+                option_last_sel_flat_ = -1;
+            }
+            if (sel_flat != option_last_sel_flat_) {
+                option_last_sel_flat_ = sel_flat;
+                const float item_top = float(sel_in_cat) * (row_h + rgap);
+                const float item_bot = item_top + row_h;
+                if (item_top < option_scroll_target_ + 2.0f) {
+                    option_scroll_target_ = std::max(0.0f, item_top - 2.0f);
+                } else if (item_bot > option_scroll_target_ + list_h - 2.0f) {
+                    option_scroll_target_ = std::min(option_scroll_max_, item_bot - list_h + 2.0f);
+                }
+            }
+            option_scroll_target_ = std::clamp(option_scroll_target_, 0.0f, option_scroll_max_);
+            const float sdiff = option_scroll_target_ - option_scroll_y_;
+            if (std::abs(sdiff) < 0.35f) option_scroll_y_ = option_scroll_target_;
+            else option_scroll_y_ += sdiff * 0.28f;
+
+            // Clip cards cleanly inside list viewport so nothing EVER bleeds past panel borders!
+            SDL_Rect prev_clip{};
+            const bool had_clip = SDL_GetRenderClipRect(r, &prev_clip) && prev_clip.w > 0;
+            const SDL_Rect clip_rc{
+                int(std::floor(list_x - 2.0f)),
+                int(std::floor(list_y - 2.0f)),
+                int(std::ceil(list_w + 4.0f)),
+                int(std::ceil(list_h + 4.0f)),
+            };
+            SDL_SetRenderClipRect(r, &clip_rc);
+
+            for (int i = 0; i < nt; ++i) {
+                const auto& tile = tiles[static_cast<std::size_t>(i)];
+                const bool is_sel = (i == sel_in_cat);
+                if (is_sel) focused_tile = &tile;
+
+                const UiRect cr{list_x, list_y + float(i) * (row_h + rgap) - option_scroll_y_, list_w, row_h};
+                if (cr.bottom() < list_y - 4.0f || cr.y > list_y + list_h + 4.0f) continue;
+
+                if (is_sel) {
+                    draw_aa_frame(r, cr.x - 1.3f, cr.y - 1.3f, cr.w + 2.6f, cr.h + 2.6f, 5.2f, true, Color{255, 255, 255, 68});
+                    draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.5f, Color{240, 244, 252, 252});
+                } else {
+                    draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.5f, Color{25, 31, 42, 212});
+                    draw_aa_frame(r, cr.x, cr.y, cr.w, cr.h, 4.5f, false, Color{255, 255, 255, 36});
+                }
+
+                const OptionAtlasIcon ic = option_tile_atlas_icon(tile.label + " " + tile.picture + " " + tile.widget->name, grp.title);
+                const OptionModuleMeta meta = describe_option_module(tile.label, tile.picture + " " + tile.widget->name, grp.title);
+
+                const Color title_c = is_sel ? Color{14, 18, 26, 255} : Color{242, 246, 255, 248};
+                const Color sub_c = is_sel ? Color{68, 78, 96, 238} : Color{154, 166, 186, 224};
+                const Color chev_c = is_sel ? Color{34, 42, 56, 240} : Color{164, 176, 198, 210};
+
+                const float ico_s = 15.0f;
+                draw_brand_icon_tinted(r, icons.tex, ic.col, ic.row,
+                                       SDL_FRect{cr.x + 8.5f, cr.y + (cr.h - ico_s) * 0.5f, ico_s, ico_s}, title_c);
+
+                const float tx = cr.x + 29.0f;
+                const float max_tw = std::max(40.0f, cr.right() - tx - 16.0f);
+                const float cap_t = dspec::font_cap(gt3r::FontFace::Title, 9.5f);
+                const float cap_s = dspec::font_cap(gt3r::FontFace::Body, 7.2f);
+                const float block_h = cap_t + 3.0f + cap_s;
+                const float ty = cr.y + (cr.h - block_h) * 0.5f;
+
+                dspec::font_draw(ui, gt3r::FontFace::Title, 9.5f, tx, ty,
+                                 dspec::font_clip(gt3r::FontFace::Title, 9.5f, to_upper_v5(tile.label), max_tw), title_c);
+                dspec::font_draw(ui, gt3r::FontFace::Body, 7.2f, tx, ty + cap_t + 3.0f,
+                                 dspec::font_clip(gt3r::FontFace::Body, 7.2f, meta.subtitle, max_tw), sub_c);
+
+                draw_chevron_right_v5(r, cr.right() - 8.5f, cr.y + cr.h * 0.5f, 3.6f, chev_c);
+
+                // Register only the visible clipped rectangle for taps!
+                const float hy0 = std::max(cr.y, list_y);
+                const float hy1 = std::min(cr.bottom(), list_y + list_h);
+                if (hy1 > hy0 + 4.0f) {
+                    const UiRect hit_rc{cr.x, hy0, cr.w, hy1 - hy0};
+                    option_hits_.add(hit_rc, tile.flat_index);
+                    ui.touch_first(hit_rc);
+                }
+            }
+
+            SDL_SetRenderClipRect(r, had_clip ? &prev_clip : nullptr);
+
+            // Sleek vertical scrollbar track + glowing thumb on right edge of Center Panel
+            const float sb_x = mp.right() - pad - sb_w;
+            draw_aa_fill(r, sb_x, list_y, sb_w, list_h, 1.5f, Color{255, 255, 255, 20});
+            const float frac_vis = (content_h > 1.0f) ? std::clamp(list_h / content_h, 0.18f, 1.0f) : 1.0f;
+            const float thumb_h = std::max(18.0f, list_h * frac_vis);
+            const float scroll_ratio = (option_scroll_max_ > 0.5f) ? std::clamp(option_scroll_y_ / option_scroll_max_, 0.0f, 1.0f) : 0.0f;
+            const float thumb_y = list_y + (list_h - thumb_h) * scroll_ratio;
+            draw_aa_fill(r, sb_x, thumb_y, sb_w, thumb_h, 1.5f,
+                         option_scroll_max_ > 0.5f ? Color{226, 234, 248, 220} : Color{168, 180, 202, 128});
+        }
+    }
+
+    // --- 3C. RIGHT COLUMN: MODULE DETAIL ---
+    {
+        const UiRect rp{main_x + left_w + col_gap + mid_w + col_gap, main_y, right_w, main_h};
+        draw_glass_card(rp);
+
+        const float pad = 9.0f;
+        dspec::font_draw(ui, gt3r::FontFace::Title, 8.6f, rp.x + pad, rp.y + 8.0f,
+                         dspec::tr("MODULE DETAIL", "DETAIL MODUL"), Color{168, 180, 200, 232});
+        ui.fill(rp.x + pad, rp.y + 21.0f, rp.w - pad * 2.0f, 0.7f, Color{255, 255, 255, 28});
+
+        if (focused_tile && !groups.empty()) {
+            const auto& grp = groups[static_cast<std::size_t>(active_cat)];
+            const OptionAtlasIcon ic = option_tile_atlas_icon(focused_tile->label + " " + focused_tile->picture + " " + focused_tile->widget->name, grp.title);
+            const OptionModuleMeta meta = describe_option_module(focused_tile->label, focused_tile->picture + " " + focused_tile->widget->name, grp.title);
+
+            // Showcase Icon Box + Title + Crimson Category Pill
+            const float box_sz = 30.0f;
+            const UiRect ibox{rp.x + pad, rp.y + 27.5f, box_sz, box_sz};
+            draw_aa_fill(r, ibox.x, ibox.y, ibox.w, ibox.h, 4.5f, Color{28, 35, 48, 224});
+            draw_aa_frame(r, ibox.x, ibox.y, ibox.w, ibox.h, 4.5f, false, Color{255, 255, 255, 44});
+            const float big_ico = 19.0f;
+            draw_brand_icon_tinted(r, icons.tex, ic.col, ic.row,
+                                   SDL_FRect{ibox.x + (ibox.w - big_ico) * 0.5f, ibox.y + (ibox.h - big_ico) * 0.5f, big_ico, big_ico},
+                                   Color{246, 250, 255, 252});
+
+            const float tx = ibox.right() + 8.0f;
+            const float max_tw = std::max(40.0f, rp.right() - pad - tx);
+            const std::string mod_title = dspec::font_clip(gt3r::FontFace::Title, 11.4f, to_upper_v5(focused_tile->label), max_tw);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 11.4f, tx, ibox.y + 2.0f, mod_title, Color{250, 252, 255, 255});
+
+            // Crimson-outlined category pill badge
+            const std::string pill_txt = dspec::font_clip(gt3r::FontFace::Title, 6.8f, active_cat_label, max_tw - 10.0f);
+            const float pill_w = std::min(max_tw, dspec::font_width(gt3r::FontFace::Title, 6.8f, pill_txt) + 12.0f);
+            const float pill_h = 11.5f;
+            const UiRect pill{tx, ibox.y + 17.5f, pill_w, pill_h};
+            draw_aa_fill(r, pill.x, pill.y, pill.w, pill.h, 5.5f, Color{102, 20, 28, 178});
+            draw_aa_frame(r, pill.x, pill.y, pill.w, pill.h, 5.5f, false, Color{230, 54, 64, 224});
+            dspec::font_center_in(ui, gt3r::FontFace::Title, 6.8f, pill.x, pill.w,
+                                  pill.y + (pill.h - dspec::font_cap(gt3r::FontFace::Title, 6.8f)) * 0.5f,
+                                  pill_txt, Color{252, 198, 202, 250});
+
+            // Wrapped Description (prefer GT4 live tooltip if English & rich, otherwise curated EN/ID description)
+            const std::string gt_tip = trim_v5(tooltip_of(rt, page));
+            const std::string desc_src = (!dspec::is_id() && gt_tip.size() >= 24) ? gt_tip : meta.description;
+            const auto lines = wrap_text_v5(gt3r::FontFace::Body, 7.4f, desc_src, rp.w - pad * 2.0f, 3);
+            float dy = ibox.bottom() + 7.5f;
+            for (const auto& ln : lines) {
+                dspec::font_draw(ui, gt3r::FontFace::Body, 7.4f, rp.x + pad, dy, ln, Color{206, 216, 232, 236});
+                dy += 9.8f;
+            }
+
+            // Divider + INCLUDES list
+            const float div_y = std::max(dy + 3.0f, rp.y + 97.0f);
+            ui.fill(rp.x + pad, div_y, rp.w - pad * 2.0f, 0.7f, Color{255, 255, 255, 26});
+            dspec::font_draw(ui, gt3r::FontFace::Title, 7.4f, rp.x + pad, div_y + 5.0f,
+                             dspec::tr("INCLUDES", "MENCAKUP"), Color{156, 168, 188, 224});
+
+            const float status_h = 15.0f;
+            const float inc_y0 = div_y + 16.5f;
+            const float inc_avail = rp.bottom() - status_h - 4.0f - inc_y0;
+            const int ninc = std::min(meta.include_count, 4);
+            const float igap = 3.0f;
+            const float ih = (ninc > 0) ? std::clamp((inc_avail - igap * float(std::max(0, ninc - 1))) / float(ninc), 12.5f, 15.5f) : 14.0f;
+
+            for (int k = 0; k < ninc; ++k) {
+                const UiRect ir{rp.x + pad, inc_y0 + float(k) * (ih + igap), rp.w - pad * 2.0f, ih};
+                if (ir.bottom() > rp.bottom() - status_h - 2.0f) break;
+                draw_aa_fill(r, ir.x, ir.y, ir.w, ir.h, 2.8f, Color{24, 30, 42, 186});
+                ui.fill_circle(ir.x + 6.5f, ir.y + ir.h * 0.5f, 1.8f, Color{232, 52, 62, 245});
+                const std::string itxt = dspec::font_clip(gt3r::FontFace::Body, 7.2f, meta.includes[static_cast<std::size_t>(k)], ir.w - 16.0f);
+                dspec::font_draw(ui, gt3r::FontFace::Body, 7.2f, ir.x + 12.0f,
+                                 ir.y + (ir.h - dspec::font_cap(gt3r::FontFace::Body, 7.2f)) * 0.5f,
+                                 itxt, Color{226, 234, 246, 240});
+            }
+
+            // Bottom Ready Status Strip
+            const float sy = rp.bottom() - 12.0f;
+            ui.fill_circle(rp.x + pad + 3.0f, sy + 3.5f, 2.3f, Color{76, 216, 134, 255});
+            dspec::font_draw(ui, gt3r::FontFace::Title, 7.2f, rp.x + pad + 9.0f, sy,
+                             dspec::tr("READY TO CONFIGURE", "SIAP DIATUR"), Color{176, 188, 208, 224});
+        }
+    }
+
+    // 4. Bottom Floating Crimson-Glass Action Dock (OPEN SETTING ✕ | BACK △)
+    {
+        const std::string open_lbl = dspec::tr("OPEN SETTING", "BUKA PENGATURAN");
+        const std::string back_lbl = dspec::tr("BACK", "KEMBALI");
+        const float open_w = std::max(88.0f, dspec::font_width(gt3r::FontFace::Title, 9.4f, open_lbl) + 34.0f);
+        const float back_w = std::max(60.0f, dspec::font_width(gt3r::FontFace::Title, 9.4f, back_lbl) + 30.0f);
+        const float bgap = 6.0f;
+        const float dock_w = open_w + back_w + bgap + 12.0f;
+        const float dock_x = (W - dock_w) * 0.5f;
+
+        draw_aa_fill(r, dock_x + 1.5f, dock_y + 4.0f, dock_w, dock_h, 6.0f, Color{0, 0, 0, 128});
+        draw_aa_fill(r, dock_x, dock_y, dock_w, dock_h, 5.5f, Color{14, 18, 26, 226});
+        draw_aa_frame(r, dock_x, dock_y, dock_w, dock_h, 5.5f, false, Color{255, 255, 255, 50});
+
+        const float by = dock_y + 4.0f;
+        const float bh = dock_h - 8.0f;
+        const float ico_s = 9.5f;
+
+        // 4a. OPEN SETTING ✕ (Deep Crimson Glass)
+        option_open_btn_ = {dock_x + 6.0f, by, open_w, bh};
+        draw_aa_frame(r, option_open_btn_.x - 1.2f, option_open_btn_.y - 1.2f, option_open_btn_.w + 2.4f, option_open_btn_.h + 2.4f,
+                      4.2f, true, Color{236, 46, 56, 86});
+        draw_aa_fill(r, option_open_btn_.x, option_open_btn_.y, option_open_btn_.w, option_open_btn_.h, 3.5f, Color{138, 22, 32, 242});
+        dspec::draw_grad_v(r, option_open_btn_.x + 1.0f, option_open_btn_.y + 1.0f, option_open_btn_.w - 2.0f, option_open_btn_.h * 0.5f,
+                           Color{255, 255, 255, 20}, Color{255, 255, 255, 0});
+        draw_aa_frame(r, option_open_btn_.x, option_open_btn_.y, option_open_btn_.w, option_open_btn_.h, 3.5f, true, Color{242, 58, 68, 245});
+        {
+            const float tw = dspec::font_width(gt3r::FontFace::Title, 9.4f, open_lbl);
+            const float x0 = option_open_btn_.x + (option_open_btn_.w - (tw + 4.5f + ico_s)) * 0.5f;
+            dspec::font_draw(ui, gt3r::FontFace::Title, 9.4f, x0,
+                             option_open_btn_.y + (option_open_btn_.h - dspec::font_cap(gt3r::FontFace::Title, 9.4f)) * 0.5f,
+                             open_lbl, Color{250, 252, 255, 255});
+            draw_brand_icon(r, icons.tex, 1, 2,
+                            SDL_FRect{x0 + tw + 4.5f, option_open_btn_.y + (option_open_btn_.h - ico_s) * 0.5f, ico_s, ico_s}, 248);
+        }
+        ui.touch_first(option_open_btn_);
+
+        // 4b. BACK △
+        option_back_btn_ = {option_open_btn_.right() + bgap, by, back_w, bh};
+        draw_aa_fill(r, option_back_btn_.x, option_back_btn_.y, option_back_btn_.w, option_back_btn_.h, 3.5f, Color{28, 34, 46, 218});
+        draw_aa_frame(r, option_back_btn_.x, option_back_btn_.y, option_back_btn_.w, option_back_btn_.h, 3.5f, false, Color{255, 255, 255, 44});
+        {
+            const float tw = dspec::font_width(gt3r::FontFace::Title, 9.4f, back_lbl);
+            const float x0 = option_back_btn_.x + (option_back_btn_.w - (tw + 4.5f + ico_s)) * 0.5f;
+            dspec::font_draw(ui, gt3r::FontFace::Title, 9.4f, x0,
+                             option_back_btn_.y + (option_back_btn_.h - dspec::font_cap(gt3r::FontFace::Title, 9.4f)) * 0.5f,
+                             back_lbl, Color{236, 242, 252, 245});
+            draw_brand_icon(r, icons.tex, 2, 2,
+                            SDL_FRect{x0 + tw + 4.5f, option_back_btn_.y + (option_back_btn_.h - ico_s) * 0.5f, ico_s, ico_s}, 248);
+        }
+        ui.touch_first(option_back_btn_);
+    }
+
+    // 5. Subtle Centered PlayStation Button Hint Strip (✕ OPEN • △ BACK • L1 / R1 SWITCH CATEGORY)
+    {
+        constexpr float kFootH = 16.0f;
+        const float foot_y = H - kFootH;
+        const float p_ico = 9.5f;
+        const float py_ico = foot_y + (kFootH - p_ico) * 0.5f;
+        const float py_txt = foot_y + (kFootH - dspec::font_cap(gt3r::FontFace::Title, 7.8f)) * 0.5f;
+        const std::string l1 = dspec::tr("OPEN", "BUKA");
+        const std::string l2 = dspec::tr("BACK", "KEMBALI");
+        const std::string l3 = dspec::tr("SWITCH CATEGORY", "GANTI KATEGORI");
+        const float w1 = p_ico + 3.5f + dspec::font_width(gt3r::FontFace::Title, 7.8f, l1);
+        const float w2 = p_ico + 3.5f + dspec::font_width(gt3r::FontFace::Title, 7.8f, l2);
+        const float pill_w = 14.0f;
+        const float w3 = pill_w + 5.0f + pill_w + 4.5f + dspec::font_width(gt3r::FontFace::Title, 7.8f, l3);
+        const float dot_gap = 12.0f;
+        const float tot = w1 + dot_gap + w2 + dot_gap + w3;
+        float px = touch ? (safe_l + ((safe_r - safe_l) - tot) * 0.5f) : ((W - tot) * 0.5f);
+
+        draw_brand_icon(r, icons.tex, 1, 2, SDL_FRect{px, py_ico, p_ico, p_ico}, 240);
+        dspec::font_draw(ui, gt3r::FontFace::Title, 7.8f, px + p_ico + 3.5f, py_txt, l1, Color{216, 224, 240, 224});
+        px += w1;
+        ui.fill_circle(px + dot_gap * 0.5f, foot_y + kFootH * 0.5f, 1.3f, Color{156, 168, 188, 170});
+        px += dot_gap;
+
+        draw_brand_icon(r, icons.tex, 2, 2, SDL_FRect{px, py_ico, p_ico, p_ico}, 240);
+        dspec::font_draw(ui, gt3r::FontFace::Title, 7.8f, px + p_ico + 3.5f, py_txt, l2, Color{216, 224, 240, 224});
+        px += w2;
+        ui.fill_circle(px + dot_gap * 0.5f, foot_y + kFootH * 0.5f, 1.3f, Color{156, 168, 188, 170});
+        px += dot_gap;
+
+        // Crisp L1 / R1 keycap pills
+        const float kh = 10.0f;
+        const float ky = foot_y + (kFootH - kh) * 0.5f;
+        draw_aa_fill(r, px, ky, pill_w, kh, 2.5f, Color{34, 40, 54, 210});
+        draw_aa_frame(r, px, ky, pill_w, kh, 2.5f, false, Color{255, 255, 255, 52});
+        dspec::font_center_in(ui, gt3r::FontFace::Title, 6.8f, px, pill_w,
+                              ky + (kh - dspec::font_cap(gt3r::FontFace::Title, 6.8f)) * 0.5f, "L1", Color{232, 238, 248, 242});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 7.2f, px + pill_w + 1.2f,
+                         ky + (kh - dspec::font_cap(gt3r::FontFace::Title, 7.2f)) * 0.5f, "/", Color{148, 160, 180, 200});
+        const float r1x = px + pill_w + 5.0f;
+        draw_aa_fill(r, r1x, ky, pill_w, kh, 2.5f, Color{34, 40, 54, 210});
+        draw_aa_frame(r, r1x, ky, pill_w, kh, 2.5f, false, Color{255, 255, 255, 52});
+        dspec::font_center_in(ui, gt3r::FontFace::Title, 6.8f, r1x, pill_w,
+                              ky + (kh - dspec::font_cap(gt3r::FontFace::Title, 6.8f)) * 0.5f, "R1", Color{232, 238, 248, 242});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 7.8f, r1x + pill_w + 4.5f, py_txt, l3, Color{216, 224, 240, 224});
+    }
 }
 
 // ============================================================================

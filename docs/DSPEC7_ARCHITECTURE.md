@@ -36,7 +36,7 @@ Semua file di bawah ini di-embed ke target `gt4r_dspec_art`. **Penting:** `gt3r:
 | `card_online.png` | `kCardOnlinePng` | Kartu Online di `GameRoot` |
 | `category_bg.png` | `kCategoryBgPng` | Latar full-bleed `CategoryRoot` |
 | `world_map_bg.png` | `kWorldMapBgPng` | Peta dunia flat dark `MakerRoot` (Brand Central) |
-| `brand_central_icons.png` | `kBrandCentralIconsPng` | Atlas 1024×192 RGBA (16 kolom × 3 baris, 64×64/sel) |
+| `brand_central_icons.png` | `kBrandCentralIconsPng` | Atlas 1024×256 RGBA (16 kolom × 4 baris, 64×64/sel) |
 | `paddock_garage_bg.png` | `kPaddockGarageBgPng` | Garasi paddock flat-floor dark concrete (50mm DOF, tanpa garis lantai) |
 | `gt4_dspec_badge.png` | `kGt4DspecBadgePng` | Badge motorsport miring `GT4 D-SPEC 7` (256×128 RGBA, 4× SS) |
 
@@ -50,11 +50,12 @@ Semua file di bawah ini di-embed ke target `gt4r_dspec_art`. **Penting:** `gt3r:
   - `col 5`: Chevron Down
   - `col 6..11` *(putih polos — di-tint saat runtime lewat `draw_brand_icon_tinted`)*:
     - `col 6`: Shifter H-pattern (Transmisi)
-    - `col 7`: Setir 3-spoke (Bantuan Kemudi)
+    - `col 7`: Setir 3-spoke (Bantuan Kemudi / Arcade Mode)
     - `col 8`: Ban & velg 5-spoke (Ban)
     - `col 9`: Panah loop (Jumlah Lap)
     - `col 10`: Gir 8-gigi (Kesulitan AI)
     - `col 11`: Segitiga Play `▶` (Mulai Balapan / OK)
+- **Baris 3 (`y = 192..256`):** 16 ikon putih polos 4× SS untuk `OptionRoot` (`0=Flag, 1=Replay, 2=Screen, 3=PictureQuality, 4=Sound, 5=2P Split, 6=LAN, 7=CourseFolder, 8=Camera, 9=Gamepad, 10=WrenchGear, 11=UnitsGauge, 12=AutosaveDisk, 13=OpeningFilm, 14=Globe, 15=DataStorage`).
 
 Untuk meregenerasi `brand_central_icons.png` dan `gt4_dspec_badge.png`:
 ```bash

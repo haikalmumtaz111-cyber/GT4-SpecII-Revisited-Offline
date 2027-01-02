@@ -310,8 +310,18 @@ private:
     gt3r::UiRect qt_cancel_btn_{};
     int qt_focus_slot_ = 0; // 0..7 controls, 8=OK, 9=RESET, 10=CANCEL
 
+    gt3r::HitList option_cat_hits_;
     gt3r::HitList option_hits_;
+    gt3r::UiRect option_open_btn_{};
     gt3r::UiRect option_back_btn_{};
+    gt3r::UiRect option_list_rect_{};
+    float option_scroll_y_ = 0.0f;
+    float option_scroll_target_ = 0.0f;
+    float option_scroll_max_ = 0.0f;
+    int option_last_cat_ = -1;
+    int option_last_sel_flat_ = -1;
+    float option_drag_y_ = -1.0f;
+    bool option_drag_moved_ = false;
 
     gt3r::HitList replay_tab_hits_;
     gt3r::HitList replay_list_hits_;

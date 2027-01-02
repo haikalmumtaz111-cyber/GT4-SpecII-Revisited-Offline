@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Generate crisp HD UI assets for GT4 D-Spec 7 (4x supersampled RGBA PNGs):
-  - packaging/dspec_ui/brand_central_icons.png (1024x192 RGBA atlas, 16x3 cells of 64x64)
+  - packaging/dspec_ui/brand_central_icons.png (1024x256 RGBA atlas, 16x4 cells of 64x64)
     Row 0 (y=0..64):    16 circular country flags
     Row 1 (y=64..128):  16 rectangular mini flags
     Row 2 (y=128..192): UI icons:
       0=Helmet, 1=Cross, 2=Triangle, 3=Circle, 4=Square, 5=ChevronDown,
       6=Transmission, 7=Steering, 8=Tire, 9=Laps, 10=AI Gear, 11=Play Triangle
+    Row 3 (y=192..256): OptionRoot / System Pit Wall icons (pure white for runtime tinting):
+      0=CheckeredFlag, 1=Replay, 2=Screen, 3=PictureQuality, 4=Sound, 5=Split2P,
+      6=LanNet, 7=CourseFolder, 8=Camera, 9=Gamepad, 10=WrenchGear, 11=UnitsGauge,
+      12=AutosaveDisk, 13=OpeningFilm, 14=LanguageGlobe, 15=InfoData
   - packaging/dspec_ui/gt4_dspec_badge.png (256x128 RGBA slanted GT4 D-SPEC 7 motorsport lockup)
 """
 
@@ -553,11 +557,280 @@ def make_gt4_dspec_badge(out_path: Path) -> None:
     print(f"Wrote {out_path} ({out_path.stat().st_size} bytes)")
 
 
+def make_sys_flag() -> Image.Image:
+    """Row 3 col 0: Motorsport waving checkered flag on pole (RACE / GENERAL)."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    # Pole on left
+    d.rounded_rectangle([54, 46, 70, 214], radius=6, fill=fg)
+    # Waving 4x3 checkered cloth
+    cols, rows = 4, 3
+    cw, ch = 33, 33
+    x0, y0 = 72, 54
+    for r in range(rows):
+        for c in range(cols):
+            wave_l = int(round(math.sin((c / 4.0) * math.pi * 1.35) * 9))
+            wave_r = int(round(math.sin(((c + 1) / 4.0) * math.pi * 1.35) * 9))
+            xa, xb = x0 + c * cw, x0 + (c + 1) * cw
+            ya0, ya1 = y0 + r * ch + wave_l, y0 + (r + 1) * ch + wave_l
+            yb0, yb1 = y0 + r * ch + wave_r, y0 + (r + 1) * ch + wave_r
+            poly = [(xa, ya0), (xb, yb0), (xb, yb1), (xa, ya1)]
+            if (r + c) % 2 == 0:
+                d.polygon(poly, fill=fg)
+            else:
+                d.polygon(poly, outline=fg, width=5)
+    # Crisp outer top/bottom/right borders
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_replay() -> Image.Image:
+    """Row 3 col 1: Media replay frame with play triangle."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    # Stacked cinema shadow frame on back-left
+    d.rounded_rectangle([40, 68, 198, 206], radius=22, outline=fg, width=13)
+    # Main front media frame
+    d.rounded_rectangle([62, 48, 218, 186], radius=22, fill=(0, 0, 0, 0), outline=fg, width=15)
+    # Clean filled play triangle centered inside front frame
+    d.polygon([(122, 86), (176, 117), (122, 148)], fill=fg)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_screen() -> Image.Image:
+    """Row 3 col 2: Widescreen monitor display + stand."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    d.rounded_rectangle([38, 52, 218, 174], radius=18, outline=fg, width=16)
+    d.rectangle([118, 172, 138, 204], fill=fg)
+    d.rounded_rectangle([82, 196, 174, 212], radius=8, fill=fg)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_picture() -> Image.Image:
+    """Row 3 col 3: Half-shaded contrast sun with 8 crisp rays."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    cx, cy = S * 0.5, S * 0.5
+    r = 46
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=fg, width=14)
+    d.pieslice([cx - r + 4, cy - r + 4, cx + r - 4, cy + r - 4], 90, 270, fill=fg)
+    for i in range(8):
+        a = i * (math.pi / 4.0)
+        x0, y0 = cx + math.cos(a) * 64, cy + math.sin(a) * 64
+        x1, y1 = cx + math.cos(a) * 90, cy + math.sin(a) * 90
+        d.line([x0, y0, x1, y1], fill=fg, width=14)
+        d.ellipse([x0 - 6, y0 - 6, x0 + 6, y0 + 6], fill=fg)
+        d.ellipse([x1 - 6, y1 - 6, x1 + 6, y1 + 6], fill=fg)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_sound() -> Image.Image:
+    """Row 3 col 4: Speaker cone with 2 crisp curved sound waves."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    # Speaker box + flared cone
+    d.rounded_rectangle([42, 98, 86, 158], radius=10, fill=fg)
+    d.polygon([(78, 98), (138, 54), (146, 54), (146, 202), (138, 202), (78, 158)], fill=fg)
+    # 2 sound wave arcs
+    d.arc([124, 84, 184, 172], -55, 55, fill=fg, width=15)
+    d.arc([136, 58, 214, 198], -58, 58, fill=fg, width=15)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_2p() -> Image.Image:
+    """Row 3 col 5: Split-screen 2-Player battle icon."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    d.rounded_rectangle([38, 58, 218, 198], radius=18, outline=fg, width=15)
+    d.rectangle([121, 58, 135, 198], fill=fg)
+    # Player silhouettes in left & right panes
+    for px in (82, 174):
+        d.ellipse([px - 17, 94, px + 17, 128], fill=fg)
+        d.pieslice([px - 28, 134, px + 28, 186], 180, 360, fill=fg)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_lan() -> Image.Image:
+    """Row 3 col 6: 3-node LAN network hierarchy icon."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    d.rounded_rectangle([94, 42, 162, 94], radius=12, outline=fg, width=13)
+    d.rounded_rectangle([42, 158, 110, 210], radius=12, outline=fg, width=13)
+    d.rounded_rectangle([146, 158, 214, 210], radius=12, outline=fg, width=13)
+    d.line([128, 94, 128, 128], fill=fg, width=13)
+    d.line([76, 128, 180, 128], fill=fg, width=13)
+    d.line([76, 128, 76, 158], fill=fg, width=13)
+    d.line([180, 128, 180, 158], fill=fg, width=13)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_course() -> Image.Image:
+    """Row 3 col 7: Course registration folder with circuit trace."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    # Folder outline with tab
+    pts = [(42, 62), (108, 62), (126, 84), (214, 84), (214, 198), (42, 198)]
+    d.polygon(pts, outline=fg, width=14)
+    # Mini stylized circuit path inside folder
+    d.rounded_rectangle([74, 116, 182, 168], radius=24, outline=fg, width=13)
+    d.ellipse([104, 108, 122, 126], fill=fg)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_camera() -> Image.Image:
+    """Row 3 col 8: Photo Lab DSLR camera icon."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    # Body + top prism hump
+    d.rounded_rectangle([38, 78, 218, 198], radius=22, fill=fg)
+    d.polygon([(84, 78), (98, 52), (158, 52), (172, 78)], fill=fg)
+    # Cutout lens ring
+    cx, cy = 128, 140
+    d.ellipse([cx - 42, cy - 42, cx + 42, cy + 42], fill=(0, 0, 0, 0))
+    d.ellipse([cx - 24, cy - 24, cx + 24, cy + 24], fill=fg)
+    # Small flash dot
+    d.ellipse([180, 96, 196, 112], fill=(0, 0, 0, 0))
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_gamepad() -> Image.Image:
+    """Row 3 col 9: Sleek dual-grip PlayStation-style gamepad icon."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    # Main controller body + dual grips
+    d.rounded_rectangle([54, 74, 202, 152], radius=34, fill=fg)
+    d.ellipse([36, 94, 110, 196], fill=fg)
+    d.ellipse([146, 94, 220, 196], fill=fg)
+    # Bridge cutout at bottom center
+    d.ellipse([96, 134, 160, 202], fill=(0, 0, 0, 0))
+    # D-pad cutout on left
+    d.rectangle([76, 98, 90, 134], fill=(0, 0, 0, 0))
+    d.rectangle([65, 109, 101, 123], fill=(0, 0, 0, 0))
+    # 4 face button dots on right
+    for dx, dy in [(0, -14), (0, 14), (-14, 0), (14, 0)]:
+        d.ellipse([172 + dx - 6, 116 + dy - 6, 172 + dx + 6, 116 + dy + 6], fill=(0, 0, 0, 0))
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_misc() -> Image.Image:
+    """Row 3 col 10: Gear + wrench icon (MISCELLANEOUS / SPEC II)."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    cx, cy = S * 0.5, S * 0.5
+    # Outer 8-tooth gear ring
+    r_base, r_tip, teeth = 66, 88, 8
+    pts = []
+    for i in range(teeth):
+        a0 = i * (2 * math.pi / teeth)
+        step = (2 * math.pi / teeth)
+        for frac, rad in [(0.0, r_base), (0.15, r_base), (0.25, r_tip), (0.50, r_tip), (0.60, r_base)]:
+            a = a0 + frac * step
+            pts.append((cx + math.cos(a) * rad, cy + math.sin(a) * rad))
+    d.polygon(pts, fill=fg)
+    d.ellipse([cx - 46, cy - 46, cx + 46, cy + 46], fill=(0, 0, 0, 0))
+    # Diagonal wrench bar across center
+    d.line([cx - 26, cy - 26, cx + 28, cy + 28], fill=fg, width=18)
+    d.ellipse([cx - 38, cy - 38, cx - 8, cy - 8], fill=fg)
+    d.ellipse([cx - 34, cy - 34, cx - 18, cy - 18], fill=(0, 0, 0, 0))
+    d.ellipse([cx + 18, cy + 18, cx + 38, cy + 38], fill=fg)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_units() -> Image.Image:
+    """Row 3 col 11: Speedometer gauge icon (UNITS / SPEED)."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    cx, cy = S * 0.5, S * 0.54
+    r = 84
+    d.arc([cx - r, cy - r, cx + r, cy + r], 150, 390, fill=fg, width=16)
+    # Needle pointing upper-right
+    d.line([cx, cy, cx + 52, cy - 44], fill=fg, width=15)
+    d.ellipse([cx - 16, cy - 16, cx + 16, cy + 16], fill=fg)
+    # Bottom horizon ticks
+    for deg in (180, 225, 270, 315, 0):
+        a = math.radians(deg)
+        d.line([cx + math.cos(a) * 58, cy + math.sin(a) * 58, cx + math.cos(a) * 72, cy + math.sin(a) * 72], fill=fg, width=10)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_save() -> Image.Image:
+    """Row 3 col 12: Floppy / Autosave icon (AUTOSAVE / MEMORY)."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    pts = [(48, 48), (178, 48), (208, 78), (208, 208), (48, 208)]
+    d.polygon(pts, fill=fg)
+    # Top shutter cutout + slider notch
+    d.rounded_rectangle([80, 48, 166, 104], radius=8, fill=(0, 0, 0, 0))
+    d.rectangle([136, 58, 152, 92], fill=fg)
+    # Bottom label cutout
+    d.rounded_rectangle([76, 134, 180, 198], radius=10, fill=(0, 0, 0, 0))
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_movie() -> Image.Image:
+    """Row 3 col 13: Cinema filmstrip icon (OPENING MOVIE / DEMO)."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    d.rounded_rectangle([40, 56, 216, 200], radius=18, outline=fg, width=14)
+    # Perforation strips left & right
+    d.line([74, 56, 74, 200], fill=fg, width=10)
+    d.line([182, 56, 182, 200], fill=fg, width=10)
+    for y in (84, 128, 172):
+        d.rectangle([50, y - 8, 64, y + 8], fill=fg)
+        d.rectangle([192, y - 8, 206, y + 8], fill=fg)
+    # Play triangle in center
+    d.polygon([(110, 96), (158, 128), (110, 160)], fill=fg)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_globe() -> Image.Image:
+    """Row 3 col 14: Language / Region globe icon."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    cx, cy = S * 0.5, S * 0.5
+    r = 82
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=fg, width=14)
+    d.ellipse([cx - r * 0.48, cy - r, cx + r * 0.48, cy + r], outline=fg, width=12)
+    d.line([cx - r, cy, cx + r, cy], fill=fg, width=12)
+    d.line([cx - r * 0.85, cy - 38, cx + r * 0.85, cy - 38], fill=fg, width=10)
+    d.line([cx - r * 0.85, cy + 38, cx + r * 0.85, cy + 38], fill=fg, width=10)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_sys_data() -> Image.Image:
+    """Row 3 col 15: Data utility / Info badge icon."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    # Memory card / storage cylinder stack
+    d.ellipse([54, 48, 202, 92], outline=fg, width=14)
+    d.line([54, 70, 54, 184], fill=fg, width=14)
+    d.line([202, 70, 202, 184], fill=fg, width=14)
+    d.arc([54, 102, 202, 146], 0, 180, fill=fg, width=14)
+    d.arc([54, 160, 202, 204], 0, 180, fill=fg, width=14)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
 def main():
     out_dir = Path(__file__).resolve().parent / "dspec_ui"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    atlas = Image.new("RGBA", (CELL * 16, CELL * 3), (0, 0, 0, 0))
+    atlas = Image.new("RGBA", (CELL * 16, CELL * 4), (0, 0, 0, 0))
     for i, code in enumerate(FLAGS):
         atlas.paste(make_circular_flag(code), (i * CELL, 0))
         atlas.paste(make_rect_flag(code), (i * CELL, CELL))
@@ -575,6 +848,16 @@ def main():
     atlas.paste(make_opt_ai(), (10 * CELL, 2 * CELL))
     atlas.paste(make_opt_play(), (11 * CELL, 2 * CELL))
 
+    # Row 3: 4x supersampled pure-white system/option icons
+    row3 = [
+        make_sys_flag(), make_sys_replay(), make_sys_screen(), make_sys_picture(),
+        make_sys_sound(), make_sys_2p(), make_sys_lan(), make_sys_course(),
+        make_sys_camera(), make_sys_gamepad(), make_sys_misc(), make_sys_units(),
+        make_sys_save(), make_sys_movie(), make_sys_globe(), make_sys_data(),
+    ]
+    for c, icon in enumerate(row3):
+        atlas.paste(icon, (c * CELL, 3 * CELL))
+
     out_path = out_dir / "brand_central_icons.png"
     atlas.save(out_path, format="PNG", optimize=True)
     print(f"Wrote {out_path} ({out_path.stat().st_size} bytes)")
@@ -584,4 +867,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 

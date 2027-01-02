@@ -33,7 +33,7 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 | # | Halaman GT4 | Konsep Desain | Status | Catatan |
 |---|---|---|---|---|
 | 10 | `ConfirmDialog` | Modal Konfirmasi Native (Global) | **Selesai** | `efca775` — Menggantikan dialog mentah GT4 secara global |
-| 11 | `OptionRoot` | Game Options — 3-Group Glass Card Grid | **Implementasi Awal** | `34e0694` — Antrean polish preview |
+| 11 | `OptionRoot` | Game Options (`GAME OPTIONS // SYSTEM`) — F1 Pit Wall 3-Column (Opsi 2) | **Selesai (⏳ Siap dites)** | Rombak total 3-kolom (`CATEGORIES` \| `SETTINGS` \| `MODULE DETAIL`), fix smooth auto-scroll + touch drag + `SDL_SetRenderClipRect`, 16 ikon 4× SS baru (Row 3), navigasi `L1`/`R1` & D-Pad, dock crimson glass |
 | 12 | `ReplayTheaterRoot` | Replay Theater — Showcase Cards + Tip FPV Drone | **Implementasi Awal** | `34e0694` — Antrean polish preview |
 | 13 | `LobbyRoot` | Online Battle Home — 5-Item Left Glass Hub | **Implementasi Awal** | `34e0694` — Antrean polish preview |
 | 14 | `HomeRoot` | GT Mode Home / Garage — Minimalist Left Sidebar | **Implementasi Awal** | `34e0694` — Antrean polish preview |
@@ -54,6 +54,8 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 
 | Commit | Ringkasan Perubahan |
 |---|---|
+| *terbaru* | **OptionRoot Opsi 2 F1 Pit Wall Overhaul + Fix Scroll:** Rombak total `OptionRoot` (`GAME OPTIONS // SYSTEM`) menjadi 3 kolom (`CATEGORIES` \| `SETTINGS` \| `MODULE DETAIL`) dengan latar paddock gelap, banner miring `GT4 D-SPEC 7`, 16 ikon 4× supersampled baru di Row 3 `brand_central_icons.png`, smooth auto-scroll + touch drag + `SDL_SetRenderClipRect` + scrollbar, deskripsi & poin `INCLUDES` EN/ID, serta dock crimson glass (`OPEN SETTING ✕` / `BACK △`). |
+| `cb6429e` | **Sinkronisasi Dokumentasi:** Update `docs/DSPEC7_ARCHITECTURE.md` & `docs/DSPEC7_PROGRESS.md` pasca selesai Bab A. |
 | `a6836a9` | **Fix Warna Badge Ban Hard (`RSH`/`RH`):** Mengubah warna ring/kapsul ban Racing Hard & Super Hard menjadi Putih Pirelli F1 (bukan merah Soft) agar kontras jelas di `QuickTunePopup` & `QuickGrid`. |
 | `89f87a0` | **QuickTunePopup F1 Pit Wall Overhaul (Opsi 2):** Rombak total `QuickTunePopup` (`QUICK TUNE // CAR SETUP`) dengan header miring `GT4 D-SPEC 7`, slider zero-center interaktif Power/Weight/Top Speed + selector Driving Aids/Transmission, kartu Live Telemetry HP/KG/KG:HP dengan badge delta hijau/merah + bar stock-vs-tuned, kartu Tire Strategy lengkap dengan skematik sasis 4-roda live, serta dock crimson glass (`APPLY SETUP / RESET / CANCEL`) dengan dukungan penuh D-Pad, `X`/`△`, dan tap/drag sentuh. |
 | `7d5fea2` | **QuickGrid F1 Broadcast Overhaul:** Banner miring `GT4 D-SPEC 7` + bendera negara sirkuit, tabel HiDPI Barlow + `HP`/`KG` asli `SpecDb`, corner slash `01..06`, cincin ban F1 smooth 32-segmen + fix prioritas warna `RSH`/`RH` sebelum `RS`, support huruf kapital UTF-8 Latin-1 (`NÜRBURGRING`), dan dock crimson glass. |
@@ -75,8 +77,6 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 
 ## 4. Rencana Berikutnya (Next Up)
 
-1. **Rombak & Fix Scroll `OptionRoot` (`OPSI GAME`)** *(antrean aktif)*:
-   - Fix bug `render_option` yang belum punya `scroll_y` & clipping saat fokus turun ke grup ke-5 (`MISCELLANEOUS`).
-   - Upgrade total desain ke standar GT4 D-Spec 7 (header miring `GT4 D-SPEC 7`, HiDPI Barlow, ikon khusus 4× SS termasuk `MISCELLANEOUS`, layout padat tanpa baris kosong, dan panel info/deskripsi — menunggu pilihan konsep desain dari user).
+1. **Verifikasi `OptionRoot` (`GAME OPTIONS // SYSTEM`) di HP Android** (cek tampilan 3-kolom F1 Pit Wall, tes ganti kategori via tap / `L1`/`R1` / D-Pad Kiri-Kanan, tes scroll & drag pada `MISCELLANEOUS`, dan buka sub-pengaturan).
 2. **Audit & Polish sisa Bab B** (`ReplayTheaterRoot`, `LobbyRoot`, `HomeRoot`) satu per satu berdasarkan hasil tes perangkat asli.
 3. **Modernisasi Menu Tambahan & Tag Rilis Permanen (`v1.0`)** setelah seluruh menu yang diinginkan terverifikasi stabil.

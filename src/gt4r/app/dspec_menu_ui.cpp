@@ -1369,6 +1369,14 @@ DspecMenuUi::Action DspecMenuUi::update(App& app, Runtime& rt, const MenuInput& 
             maker_auto_focused_ = false;
         } else if (kind == PageKind::QuickTunePopup) {
             qt_focus_slot_ = 0;
+        } else if (kind == PageKind::OptionRoot) {
+            option_scroll_y_ = 0.0f;
+            option_scroll_target_ = 0.0f;
+            option_scroll_max_ = 0.0f;
+            option_last_cat_ = -1;
+            option_last_sel_flat_ = -1;
+            option_drag_y_ = -1.0f;
+            option_drag_moved_ = false;
         }
     }
 
