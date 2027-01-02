@@ -32,21 +32,44 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 
 | # | Halaman GT4 | Konsep Desain | Status | Catatan |
 |---|---|---|---|---|
-| 10 | `ConfirmDialog` | Modal Konfirmasi Native (Global) | **Selesai** | `efca775` — Menggantikan dialog mentah GT4 secara global |
-| 11 | `OptionRoot` | Game Options (`GAME OPTIONS // SYSTEM`) — F1 Pit Wall 3-Column (Opsi 2) | **Selesai (⏳ Siap dites)** | Rombak total 3-kolom (`CATEGORIES` \| `SETTINGS` \| `MODULE DETAIL`), fix smooth auto-scroll + touch drag + `SDL_SetRenderClipRect`, 16 ikon 4× SS baru (Row 3), navigasi `L1`/`R1` & D-Pad, dock crimson glass |
-| 12 | `ReplayTheaterRoot` | Replay Theater — Showcase Cards + Tip FPV Drone | **Implementasi Awal** | `34e0694` — Antrean polish preview |
-| 13 | `LobbyRoot` | Online Battle Home — 5-Item Left Glass Hub | **Implementasi Awal** | `34e0694` — Antrean polish preview |
-| 14 | `HomeRoot` | GT Mode Home / Garage — Minimalist Left Sidebar | **Implementasi Awal** | `34e0694` — Antrean polish preview |
+| 10 | `ConfirmDialog` | Modal Konfirmasi Native (Global) | **Selesai** | ✅ Terverifikasi (`efca775`) — Menggantikan dialog mentah GT4 secara global |
+| 11 | `OptionRoot` | Game Options (`GAME OPTIONS // SYSTEM`) — F1 Pit Wall 3-Column (Opsi 2) | **Selesai** | ✅ Terverifikasi (`0e3d71d`) — 3 kolom (`KATEGORI` \| `PENGATURAN` \| `DETAIL MODUL`), seluruh 6 kategori Spec II muat rapi, smooth auto-scroll + touch drag + `SDL_SetRenderClipRect`, 16 ikon 4× SS (Row 3), `L1`/`R1` & D-Pad, dock crimson glass |
+| 12 | `ReplayTheaterRoot` | Replay Theater — Showcase Cards + Tip FPV Drone | **Implementasi Awal** | `34e0694` — Antrean audit & polish preview |
+| 13 | `LobbyRoot` | Online Battle Home — 5-Item Left Glass Hub | **Implementasi Awal** | `34e0694` — Antrean audit & polish preview |
+| 14 | `HomeRoot` | GT Mode Home / Garage — Minimalist Left Sidebar | **Implementasi Awal** | `34e0694` — Antrean audit & polish preview |
+
+**Ringkasan Cakupan Menu:** **11 / 14 halaman selesai & terverifikasi di HP Android** (Bab A **9/9 = 100%**, Bab B **2/5**).
 
 ---
 
-## 2. Fitur Unggulan Lain di GT4 D-Spec 7
+## 2. Ringkasan Progres per Aspek
 
-- **Bahasa English / Bahasa Indonesia (`dspec::tr`)**: Pengalihan bahasa instan dari Settings/Hub untuk seluruh menu native HD.
-- **F1 2026 Telemetry HUD**: Indikator ERS / S-Mode / Overtake, dynamic rotating minimap dengan auto-zoom & badge sektor anti-tabrakan, serta stopwatch Fastest Lap (`f59f6ff`, `f1e830a`).
-- **Universal Real-Time FPV Cinema Drone Camera**: Kamera drone sinematik di semua replay (`R1` untuk ganti mode, `L1` untuk mematikan) (`4a368d6`).
-- **Custom Offline AI Tuning**: Pengaturan pace & grip ban AI offline yang fleksibel.
-- **Android Touch Safe-Zone Engine**: Tata letak otomatis menjauhi tombol virtual `L1`, `SEL`, `D-Pad`, `R1`, `START`, dan `△□○✕` pada layar lebar (20:9 / notch).
+### A. Aspek UI, Visual & Anti-AI-Slop
+- **Identitas Visual Terpadu (GT7 Dark Glass × AC EVO Paddock × F1 Pit Wall):** Header miring `GT4 D-SPEC 7` + garis atas merah crimson, panel kaca obsidian semi-transparan dengan kurva SDF anti-aliased (`draw_aa_fill`/`draw_aa_frame`), dan dock aksi bawah crimson glass yang konsisten di seluruh alur balap & sistem.
+- **Tipografi HiDPI Barlow & UTF-8:** Seluruh layar baru memakai font Barlow Condensed/Body tajam (`dspec::font_*`) dengan dukungan huruf kapital UTF-8 Latin-1 (`NÜRBURGRING`, `CÔTE D'AZUR`).
+- **Aset 4× Supersampled Deterministik:** 13 file PNG embedded (`packaging/dspec_ui/`), termasuk atlas `brand_central_icons.png` (`1024×256`, 16×4 sel 64×64) berisi 16 bendera bulat, 16 bendera mini, tombol PlayStation berwarna (`✕△○□`), 6 ikon opsi balap, dan **16 ikon sistem `OptionRoot` (Row 3)**, serta lockup `gt4_dspec_badge.png`.
+- **Zero Fake Data:** Tidak ada tombol Xbox palsu, jam/cuaca palsu, atau angka fiktif — seluruh HP, KG, rasio KG/HP, kurva dyno, warna cat pabrikan, panjang trek RNW4, jumlah mobil per negara, dan daftar modul `OptionRoot` ditarik langsung dari engine & database GT4.
+
+### B. Aspek 3D Showroom & Integrasi Engine GT4
+- **True 3D `y=0` Spinning Turntable (`CarRoot`):** Piringan putar 72-segmen + cincin LED + seam radial berputar sinkron `yaw` mobil + bayangan kontak AO diproyeksikan langsung via matriks `proj * view` GT4 di atas garasi flat-floor, bebas pergeseran rasio 20:9, ditambah refleksi lantai 3D real-time (`set_paddock_reflection`).
+- **Data `SpecDb` & RNW4 Asli:** Kurva dyno & spesifikasi (`db::car_parts`), warna pabrikan (`CAR_VARIATION_*`/`VARIATION*` + filter hidden-paint bit `row[0x12] & 2`), serta peta sirkuit S1/S2/S3 & panjang lintasan asli RNW4.
+- **Skema Ban F1 Pirelli Autentik (`resolve_tire_badge`):** Hard/Super Hard (`RSH`/`RH`/`R1`/`R2`) = **Putih Pirelli (`H`)**, Medium (`RM`/`R3`) = **Kuning Emas (`M`)**, Soft/Super Soft (`RS`/`RSS`/`R4`/`R5`) = **Merah (`S`)**, Sports = **Cyan**, Normal = **Silver**, Dirt = **Oranye**, Snow = **Biru Es**.
+
+### C. Aspek Kontrol, Input & Android Touch UX
+- **Touch Safe-Zone Engine (`compute_safe_zone`):** Tata letak otomatis menjauhi tombol virtual Android (`L1`, `SEL`, `D-Pad`, `R1`, `START`, `△□○✕`) pada layar lebar 20:9.
+- **Input Widget GT4 Native:** `cycle_popup_widget` untuk `OptionMenu`/`SliderBar` di `SettingPopup`, `set_slider_value_live` (D-Pad + tap/drag track + `RESET` ke `0%`) di `QuickTunePopup`, serta navigasi 3-kolom + `L1`/`R1` + smooth auto-scroll + touch drag + `SDL_SetRenderClipRect` di `OptionRoot`.
+- **Transisi Modal Bebas Flash:** `SettingPopup` & `QuickTunePopup` terdaftar sebagai modal (`is_modal`) agar muncul mulus di atas layar 3D tanpa kedipan hitam.
+
+### D. Aspek Lokalisasi & Fitur Balap/Kamera
+- **Dwibahasa English / Bahasa Indonesia (`dspec::tr`, `dspec::is_id()`):** Pengalihan bahasa instan untuk judul, label opsi, deskripsi modul `OptionRoot`, telemetri, dan tombol aksi.
+- **F1 2026 Telemetry HUD:** Indikator ERS / S-Mode / Overtake, dynamic rotating minimap auto-zoom + badge sektor anti-tabrakan, dan stopwatch Fastest Lap (`f59f6ff`, `f1e830a`).
+- **Universal Real-Time FPV Cinema Drone Camera:** Kamera drone sinematik di semua replay (`R1` ganti mode, `L1` matikan) (`4a368d6`).
+- **Custom Offline AI Tuning:** Pengaturan pace & grip ban AI offline fleksibel.
+
+### E. Aspek Build, CI/CD & Rilis Android
+- **Pipeline Otomatis (`.github/workflows/offline-android.yml`):** Setiap push ke `main` mem-build APK `arm64-v8a` signed release permanen (`ccache` + Gradle cache), menyimpan arsip di **Actions Artifacts (30 hari)**, dan menimpa langsung rilis [`offline-latest`](https://github.com/haikalmumtaz111-cyber/GT4-SpecII-Revisited-Offline/releases/tag/offline-latest).
+- **Kompatibilitas Clang Android NDK:** Verifikasi kompilasi lokal headless CMake/Ninja sebelum push + aturan ketat cast `u8(...)` di `Color{...}` untuk mencegah error `-Wnarrowing`.
+- **Status Rilis Permanen (`v1.0`):** Sengaja ditunda sampai seluruh halaman tersisa selesai digarap & dites.
 
 ---
 
@@ -54,7 +77,7 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 
 | Commit | Ringkasan Perubahan |
 |---|---|
-| *terbaru* | **OptionRoot Opsi 2 F1 Pit Wall Overhaul + Fix Scroll:** Rombak total `OptionRoot` (`GAME OPTIONS // SYSTEM`) menjadi 3 kolom (`CATEGORIES` \| `SETTINGS` \| `MODULE DETAIL`) dengan latar paddock gelap, banner miring `GT4 D-SPEC 7`, 16 ikon 4× supersampled baru di Row 3 `brand_central_icons.png`, smooth auto-scroll + touch drag + `SDL_SetRenderClipRect` + scrollbar, deskripsi & poin `INCLUDES` EN/ID, serta dock crimson glass (`OPEN SETTING ✕` / `BACK △`). |
+| `0e3d71d` | **OptionRoot Opsi 2 F1 Pit Wall Overhaul + Fix Scroll:** Rombak total `OptionRoot` (`GAME OPTIONS // SYSTEM`) menjadi 3 kolom (`CATEGORIES` \| `SETTINGS` \| `MODULE DETAIL`) dengan latar paddock gelap, banner miring `GT4 D-SPEC 7`, 16 ikon 4× supersampled baru di Row 3 `brand_central_icons.png`, smooth auto-scroll + touch drag + `SDL_SetRenderClipRect` + scrollbar, deskripsi & poin `INCLUDES` EN/ID, serta dock crimson glass (`OPEN SETTING ✕` / `BACK △`). |
 | `cb6429e` | **Sinkronisasi Dokumentasi:** Update `docs/DSPEC7_ARCHITECTURE.md` & `docs/DSPEC7_PROGRESS.md` pasca selesai Bab A. |
 | `a6836a9` | **Fix Warna Badge Ban Hard (`RSH`/`RH`):** Mengubah warna ring/kapsul ban Racing Hard & Super Hard menjadi Putih Pirelli F1 (bukan merah Soft) agar kontras jelas di `QuickTunePopup` & `QuickGrid`. |
 | `89f87a0` | **QuickTunePopup F1 Pit Wall Overhaul (Opsi 2):** Rombak total `QuickTunePopup` (`QUICK TUNE // CAR SETUP`) dengan header miring `GT4 D-SPEC 7`, slider zero-center interaktif Power/Weight/Top Speed + selector Driving Aids/Transmission, kartu Live Telemetry HP/KG/KG:HP dengan badge delta hijau/merah + bar stock-vs-tuned, kartu Tire Strategy lengkap dengan skematik sasis 4-roda live, serta dock crimson glass (`APPLY SETUP / RESET / CANCEL`) dengan dukungan penuh D-Pad, `X`/`△`, dan tap/drag sentuh. |
@@ -77,6 +100,9 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 
 ## 4. Rencana Berikutnya (Next Up)
 
-1. **Verifikasi `OptionRoot` (`GAME OPTIONS // SYSTEM`) di HP Android** (cek tampilan 3-kolom F1 Pit Wall, tes ganti kategori via tap / `L1`/`R1` / D-Pad Kiri-Kanan, tes scroll & drag pada `MISCELLANEOUS`, dan buka sub-pengaturan).
-2. **Audit & Polish sisa Bab B** (`ReplayTheaterRoot`, `LobbyRoot`, `HomeRoot`) satu per satu berdasarkan hasil tes perangkat asli.
-3. **Modernisasi Menu Tambahan & Tag Rilis Permanen (`v1.0`)** setelah seluruh menu yang diinginkan terverifikasi stabil.
+1. **Audit & Rombak Sisa Bab B** satu per satu berdasarkan screenshot perangkat asli & persetujuan preview:
+   - `ReplayTheaterRoot` (Replay Theater)
+   - `LobbyRoot` (Online Battle Home)
+   - `HomeRoot` (GT Mode Home / Garage)
+2. **Modernisasi Menu Tambahan** sesuai permintaan user (misal sub-halaman `OptionRoot`, Pause Menu, Race Result, atau menu GT Mode lainnya).
+3. **Polish Opsional & Tag Rilis Permanen (`v1.0`):** Setelah seluruh menu target terverifikasi stabil di HP, kunci rilis permanen terpisah (`v1.0`) di GitHub Releases agar tidak tertimpa update `offline-latest`.

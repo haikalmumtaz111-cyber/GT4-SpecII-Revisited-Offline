@@ -89,7 +89,12 @@ python3 packaging/make_brand_central_art.py
 - **Kapitalisasi UTF-8 (`to_upper_v5`):** Mendukung huruf beraksen Latin-1 UTF-8 (`0xC3 0xA0..0xBE` → `-0x20`) agar nama sirkuit seperti `NÜRBURGRING` dan `CÔTE D'AZUR` tidak patah jadi `NüRBURGRING`.
 - **Hindari `-Wnarrowing` di Clang NDK:** Android NDK Clang memperlakukan penyempitan `int` → `u8` di dalam inisialisasi kurung kurawal `Color{...}` sebagai **hard error** (walau GCC Linux hanya memberi warning). Selalu bungkus ekspresi dinamis dengan `u8(...)`.
 
-### E. Aturan Visual & Safe-Zone Android
+### E. Smooth Scroll, Clipping & Touch Drag (`OptionRoot`)
+- **Viewport clipping (`SDL_SetRenderClipRect`):** Kartu di kolom tengah `OptionRoot` selalu di-clip ketat ke `option_list_rect_` (sambil menyimpan & mengembalikan clip rect sebelumnya), dan hitbox tap (`option_hits_`) juga dipotong ke area terlihat agar item di luar viewport tidak bisa menerima sentuhan.
+- **Pemisahan Auto-Scroll Fokus vs Touch Drag:** Auto-scroll untuk mengikuti fokus D-Pad hanya berjalan saat `sel_flat != option_last_sel_flat_`, sehingga geser jari bebas (`PointerInput::Action::Kind::Drag`) tidak tertarik balik ke item fokus.
+- **Helper Bahasa:** Gunakan `dspec::is_id()` dan `dspec::tr(en, id)` dari `src/gt4r/app/dspec_ui.h`.
+
+### F. Aturan Visual & Safe-Zone Android
 1. **Touch Safe-Zone:** Selalu hitung `dspec::compute_safe_zone(app, ui)` agar header, banner miring, kartu, filmstrip, dan footer tidak pernah tertutup tombol sentuh Android (`L1`, `SEL`, `D-Pad`, `R1`, `START`, `△□○✕`).
 2. **Tipografi & Simbol:** Gunakan `dspec::font_*` (Barlow HiDPI). Jangan pakai karakter Unicode seperti `•` yang tidak tersedia di Barlow; gambar lingkaran geometris (`ui.fill_circle`) untuk separator.
 3. **Sudut Melengkung (Rounded Cards):** Gunakan SDF 9-slice `draw_aa_fill` / `draw_aa_frame`. Hindari menempelkan `ui.fill(...)` persegi tajam tepat di sudut kartu karena akan menonjol keluar dari radius sudut.
