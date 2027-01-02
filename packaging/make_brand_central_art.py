@@ -949,20 +949,20 @@ def make_gt4_dspec_settings_badge(out_path: Path) -> None:
     bold_path = next((p for p in bold_candidates if Path(p).exists()), None)
     reg_path = next((p for p in reg_candidates if Path(p).exists()), bold_path)
 
-    main_font = ImageFont.truetype(bold_path, 154) if bold_path else ImageFont.load_default()
-    seven_font = ImageFont.truetype(bold_path, 252) if bold_path else ImageFont.load_default()
-    sub_font = ImageFont.truetype(reg_path, 60) if reg_path else ImageFont.load_default()
+    main_font = ImageFont.truetype(bold_path, 158) if bold_path else ImageFont.load_default()
+    seven_font = ImageFont.truetype(bold_path, 258) if bold_path else ImageFont.load_default()
+    sub_font = ImageFont.truetype(bold_path, 66) if bold_path else ImageFont.load_default()
 
     # 1. Measure text masks for clean metallic gradients
     main_text = "GT4 D-SPEC"
-    main_x, main_y = 36, 22
+    main_x, main_y = 36, 18
     m_mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(m_mask).text((main_x, main_y), main_text, font=main_font, fill=255)
     mb = m_mask.getbbox() or (main_x, main_y, 950, 180)
 
     # Tall crimson italic "7" closely tucked to the right of GT4 D-SPEC
     seven_x = mb[2] + 8
-    seven_y = 6
+    seven_y = 4
     s_mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(s_mask).text((seven_x, seven_y), "7", font=seven_font, fill=255)
     sb = s_mask.getbbox() or (seven_x, seven_y, seven_x + 170, 275)
@@ -971,14 +971,14 @@ def make_gt4_dspec_settings_badge(out_path: Path) -> None:
     swoosh_mask = Image.new("L", (W, H), 0)
     sd = ImageDraw.Draw(swoosh_mask)
     # 3 flowing slanted crimson strokes with aerodynamic taper
-    sd.polygon([(52, 224), (178, 198), (332, 202), (304, 218), (174, 216), (34, 240)], fill=255)
-    sd.polygon([(46, 247), (188, 222), (314, 226), (284, 242), (180, 240), (30, 263)], fill=255)
+    sd.polygon([(52, 222), (178, 196), (332, 200), (304, 216), (174, 214), (34, 238)], fill=255)
+    sd.polygon([(46, 246), (188, 221), (314, 225), (284, 241), (180, 239), (30, 262)], fill=255)
     sd.polygon([(42, 270), (170, 248), (272, 251), (244, 266), (164, 264), (26, 285)], fill=255)
 
-    # 3. Crisp italic silver-white subtitle right of swooshes ("SPEC II REVISITED")
+    # 3. Crisp bold-italic silver-white subtitle right of swooshes ("SPEC II REVISITED")
     sub_text = "SPEC II REVISITED"
-    sub_x = 348
-    sub_y = 205
+    sub_x = 346
+    sub_y = 200
     sub_mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(sub_mask).text((sub_x, sub_y), sub_text, font=sub_font, fill=255)
 

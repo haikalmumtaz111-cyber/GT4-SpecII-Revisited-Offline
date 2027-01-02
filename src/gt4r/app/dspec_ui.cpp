@@ -313,9 +313,88 @@ const std::unordered_map<std::string_view, const char*>& id_table() {
         {"No mods are installed.", "Belum ada mod terpasang."},
         {"Refresh mods", "Muat ulang mod"},
         {"Open mods folder", "Buka folder mod"},
+        {"Mods folder", "Folder mod"},
+        {"Texture packs", "Paket tekstur HD"},
+        {"The game's own textures", "Tekstur asli game"},
+        {"The mods' textures", "Tekstur dari mod"},
+        {"Save the game's textures", "Ekstrak tekstur asli game"},
+        {"for making a pack", "untuk bahan texture pack"},
+        {"Add a PCSX2 texture pack", "Tambah texture pack PCSX2"},
+        {"folder or ZIP", "folder atau ZIP"},
+        {"The upper one wins where two change the same file", "Mod di atas menang jika ada file yang sama"},
+        {"Used", "Aktif"},
+        {"Not used", "Nonaktif"},
+        {"For another disc", "Untuk disc lain"},
+        {"In the game", "Status di game"},
+        {"For the discs", "Untuk disc"},
+        {"Move up", "Naikkan prioritas"},
+        {"Move down", "Turunkan prioritas"},
+        {"Its folder", "Buka folder mod"},
+        {"Remove", "Hapus mod"},
         {"Save folder", "Folder save"},
+        {"Open a disc image", "Buka file ISO/CHD disc"},
         {"Open disc image", "Buka file ISO disc"},
         {"Active disc", "Disc aktif"},
+        {"Discs opened before", "Disc yang pernah dibuka"},
+        {"AI difficulty (Offline)", "Kesulitan AI (Offline)"},
+        {"AI tire grip", "Grip ban AI"},
+        {"AI pace", "Kecepatan AI"},
+        {"Online races", "Balapan online"},
+        {"Online scoreboard", "Papan skor online"},
+        {"This app", "Aplikasi ini"},
+        {"About", "Tentang"},
+        {"Saves", "Data save"},
+        {"Updates", "Pembaruan"},
+        {"Races", "Balapan"},
+        {"Replays", "Replay"},
+        {"Your cameras", "Kamera kustom"},
+        {"Connected", "Perangkat terhubung"},
+        {"choose the file", "pilih file"},
+        {"open it", "buka"},
+        {"save them", "simpan"},
+        {"choose a source", "pilih sumber"},
+        {"open", "buka"},
+        {"remove", "hapus"},
+        {"unchanged", "reset"},
+        {"run", "jalankan"},
+        {"results", "hasil"},
+        {"open the list", "buka daftar"},
+        {"open the folder", "buka folder"},
+        {"copy", "salin"},
+        {"open the page", "buka halaman"},
+        {"off the list", "hapus daftar"},
+        {"Unlimited", "Bebas"},
+        {"Hidden", "Tersembunyi"},
+        {"Texture compression", "Kompresi tekstur"},
+        {"Tire smoke quality", "Kualitas asap ban"},
+        {"Car reflection method", "Metode refleksi mobil"},
+        {"Scenery draw order", "Urutan gambar sirkuit"},
+        {"Weather effects", "Efek cuaca"},
+        {"Cars and prizes in menus", "Mobil & hadiah di menu"},
+        {"Menu car reflections", "Refleksi mobil di menu"},
+        {"Car detail in races", "Detail mobil di balapan"},
+        {"Generate LODs for mod cars", "Buat LOD mobil mod"},
+        {"Draw distance in races", "Jarak pandang balapan"},
+        {"Showroom wheels in races", "Velg showroom di balapan"},
+        {"Lighting & shading", "Pencahayaan & bayangan"},
+        {"Tire spray & dust", "Cipratan & debu ban"},
+        {"Loading pages", "Halaman loading"},
+        {"3D renderer", "Renderer 3D"},
+        {"Graphics driver", "Driver grafis"},
+        {"Music volume", "Volume musik"},
+        {"Effects volume", "Volume efek"},
+        {"Sounds behind you", "Suara di belakang"},
+        {"Sample interpolation", "Interpolasi audio"},
+        {"Sounds at once", "Jumlah suara bersamaan"},
+        {"Player 1's controls", "Kontrol Pemain 1"},
+        {"Player 2's controls", "Kontrol Pemain 2"},
+        {"Layout", "Tata letak tombol"},
+        {"On-screen controls", "Tombol layar sentuh"},
+        {"Steering", "Kemudi"},
+        {"Pedals", "Pedal"},
+        {"Controls' opacity", "Transparansi tombol"},
+        {"Controls' size", "Ukuran tombol"},
+        {"Phone vibration", "Getaran HP"},
 
         // Quick Race & Custom Race
         {"Custom race", "Balap Kustom"},
@@ -657,6 +736,9 @@ std::string t(std::string_view text) {
     if (text.rfind("Opponent ", 0) == 0) return "Lawan " + std::string(text.substr(9));
     if (text.rfind("< ", 0) == 0) return "< " + t(text.substr(2));
     if (text.rfind("The event's ", 0) == 0) return std::string(text.substr(12)) + " lawan event";
+    if (text.rfind("Used   ", 0) == 0) return "Aktif  |  " + std::string(text.substr(7));
+    if (text.rfind("Not used   ", 0) == 0) return "Nonaktif  |  " + std::string(text.substr(11));
+    if (text.rfind("For another disc   ", 0) == 0) return "Disc lain  |  " + std::string(text.substr(19));
     return std::string(text);
 }
 
@@ -781,8 +863,10 @@ void draw_paddock_backdrop(SDL_Renderer* r, float w, float h, uint8_t vignette_a
         const SDL_FRect full{0.0f, 0.0f, w, h};
         SDL_RenderFillRect(r, &full);
     }
-    draw_grad_v(r, 0, 0, w, 46.0f, gt3r::Color{4, 6, 10, 138}, gt3r::Color{4, 6, 10, 0});
-    draw_grad_v(r, 0, h - 56.0f, w, 56.0f, gt3r::Color{4, 6, 10, 0}, gt3r::Color{4, 6, 10, 190});
+    const uint8_t top_a = static_cast<uint8_t>(std::min(138, int(vignette_alpha) + 26));
+    const uint8_t bot_a = static_cast<uint8_t>(std::min(190, int(vignette_alpha) + 64));
+    draw_grad_v(r, 0, 0, w, 44.0f, gt3r::Color{4, 6, 10, top_a}, gt3r::Color{4, 6, 10, 0});
+    draw_grad_v(r, 0, h - 54.0f, w, 54.0f, gt3r::Color{4, 6, 10, 0}, gt3r::Color{4, 6, 10, bot_a});
 }
 
 float draw_settings_badge(SDL_Renderer* r, float x, float y, float h) {

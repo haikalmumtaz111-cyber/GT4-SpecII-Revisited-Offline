@@ -2157,8 +2157,8 @@ private:
         gt7_foot_back_btn_ = {};
         for (UiRect& t : tabs_) t = {};
 
-        // 1. Moody Paddock Garage Backdrop + Obsidian Gradient Vignette (matches Photo 1)
-        dspec::draw_paddock_backdrop(r, W, H, 146);
+        // 1. Moody Paddock Garage Backdrop with light veil so overhead LEDs & concrete floor shine through frosted glass (Photo 5!)
+        dspec::draw_paddock_backdrop(r, W, H, 26);
 
         // Outer margins (full-widescreen aware, respecting display cutout ui.safe())
         const float margin_x = std::max(14.0f, W * 0.022f);
@@ -2167,37 +2167,37 @@ private:
         const float gw = std::max(320.0f, gx1 - gx0);
 
         // ------------------------------------------------------------------------
-        // 2. Top Frosted-Glass Header Bar (Photos 1, 2, 4)
+        // 2. Top Frosted-Glass Header Bar (Photos 1, 2, 4, 5)
         // ------------------------------------------------------------------------
         const UiRect hdr{gx0, 8.0f, gw, 30.0f};
-        dspec::draw_aa_fill(r, hdr.x, hdr.y, hdr.w, hdr.h, 6.0f, Color{13, 17, 24, 218});
-        dspec::draw_grad_v(r, hdr.x + 6.0f, hdr.y + 1.0f, hdr.w - 12.0f, 12.0f, Color{255, 255, 255, 14}, Color{255, 255, 255, 0});
-        dspec::draw_aa_frame(r, hdr.x, hdr.y, hdr.w, hdr.h, 6.0f, false, Color{255, 255, 255, 48});
+        dspec::draw_aa_fill(r, hdr.x, hdr.y, hdr.w, hdr.h, 6.0f, Color{14, 18, 26, 138});
+        dspec::draw_grad_v(r, hdr.x + 6.0f, hdr.y + 1.0f, hdr.w - 12.0f, 13.0f, Color{255, 255, 255, 22}, Color{255, 255, 255, 0});
+        dspec::draw_aa_frame(r, hdr.x, hdr.y, hdr.w, hdr.h, 6.0f, false, Color{255, 255, 255, 62});
 
         // Left: Horizontal GT4 D-SPEC 7 motorsport badge + hairline divider + SETTINGS title
-        const float badge_h = 20.5f;
+        const float badge_h = 22.5f;
         const float badge_x = hdr.x + 12.0f;
         const float badge_y = hdr.y + (hdr.h - badge_h) * 0.5f;
         const float badge_w = dspec::draw_settings_badge(r, badge_x, badge_y, badge_h);
         const float div_x = badge_x + (badge_w > 1.0f ? badge_w + 10.0f : 0.0f);
         if (badge_w > 1.0f) {
-            ui.fill(div_x, hdr.y + 7.5f, 1.0f, hdr.h - 15.0f, Color{255, 255, 255, 58});
+            ui.fill(div_x, hdr.y + 7.0f, 1.0f, hdr.h - 14.0f, Color{255, 255, 255, 66});
         }
 
-        // Right clickable status pills (Photo 4): [Globe EN / ID]  [Layers N MODS]
+        // Right clickable frosted status pills (Photo 4): [Globe EN / ID]  [Layers N MODS]
         int active_mods = 0;
         if (app.vfs())
             for (const auto& m : app.vfs()->mods())
                 if (m.active()) ++active_mods;
         const std::string mods_txt = std::to_string(active_mods) + (dspec::is_id() ? " MOD" : " MODS");
         const std::string lang_txt = "EN / ID";
-        constexpr float pill_h = 17.5f;
+        constexpr float pill_h = 18.5f;
         const float pill_y = hdr.y + (hdr.h - pill_h) * 0.5f;
-        constexpr float pill_ico = 9.5f;
-        const float mods_tw = dspec::font_width(gt3r::FontFace::Title, 8.8f, mods_txt);
-        const float mods_pw = std::max(58.0f, 10.0f + pill_ico + 5.0f + mods_tw + 10.0f);
-        const float lang_tw = dspec::font_width(gt3r::FontFace::Title, 8.8f, lang_txt);
-        const float lang_pw = std::max(56.0f, 10.0f + pill_ico + 5.0f + lang_tw + 10.0f);
+        constexpr float pill_ico = 11.0f;
+        const float mods_tw = dspec::font_width(gt3r::FontFace::Title, 9.2f, mods_txt);
+        const float mods_pw = std::max(62.0f, 10.0f + pill_ico + 5.0f + mods_tw + 10.0f);
+        const float lang_tw = dspec::font_width(gt3r::FontFace::Title, 9.2f, lang_txt);
+        const float lang_pw = std::max(60.0f, 10.0f + pill_ico + 5.0f + lang_tw + 10.0f);
 
         float pill_right = hdr.right() - 10.0f;
         gt7_mods_btn_ = {pill_right - mods_pw, pill_y, mods_pw, pill_h};
@@ -2206,16 +2206,16 @@ private:
 
         const auto draw_header_pill = [&](const UiRect& pr, int col, int row, const std::string& label, bool highlight) {
             dspec::draw_aa_fill(r, pr.x, pr.y, pr.w, pr.h, pr.h * 0.5f,
-                                highlight ? Color{36, 44, 58, 212} : Color{22, 28, 38, 178});
+                                highlight ? Color{44, 54, 70, 156} : Color{26, 32, 44, 118});
             dspec::draw_aa_frame(r, pr.x, pr.y, pr.w, pr.h, pr.h * 0.5f, false,
-                                 highlight ? Color{255, 255, 255, 118} : Color{255, 255, 255, 66});
-            const float cw = pill_ico + 4.5f + dspec::font_width(gt3r::FontFace::Title, 8.8f, label);
+                                 highlight ? Color{255, 255, 255, 136} : Color{255, 255, 255, 76});
+            const float cw = pill_ico + 5.0f + dspec::font_width(gt3r::FontFace::Title, 9.2f, label);
             const float cx = pr.x + (pr.w - cw) * 0.5f;
             dspec::draw_atlas_icon(r, col, row, SDL_FRect{cx, pr.y + (pr.h - pill_ico) * 0.5f, pill_ico, pill_ico},
-                                   Color{226, 234, 246, 242});
-            dspec::font_draw(ui, gt3r::FontFace::Title, 8.8f, cx + pill_ico + 4.5f,
-                             pr.y + (pr.h - dspec::font_cap(gt3r::FontFace::Title, 8.8f)) * 0.5f,
-                             label, Color{242, 246, 252, 248});
+                                   Color{236, 242, 252, 248});
+            dspec::font_draw(ui, gt3r::FontFace::Title, 9.2f, cx + pill_ico + 5.0f,
+                             pr.y + (pr.h - dspec::font_cap(gt3r::FontFace::Title, 9.2f)) * 0.5f,
+                             label, Color{246, 249, 255, 252});
             ui.touch_first(pr);
         };
         draw_header_pill(gt7_lang_btn_, 14, 3, lang_txt, false);
@@ -2227,26 +2227,26 @@ private:
         const std::string hdr_title = sub
             ? (dspec::to_upper_utf8(dspec::t("SETTINGS")) + "  >  " + dspec::to_upper_utf8(dspec::t(page_title_)))
             : dspec::to_upper_utf8(dspec::t("SETTINGS"));
-        dspec::font_draw(ui, gt3r::FontFace::Title, 12.4f, title_x,
-                         hdr.y + (hdr.h - dspec::font_cap(gt3r::FontFace::Title, 12.4f)) * 0.5f,
-                         dspec::font_clip(gt3r::FontFace::Title, 12.4f, hdr_title, title_max_w),
-                         Color{248, 250, 255, 255});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 12.8f, title_x,
+                         hdr.y + (hdr.h - dspec::font_cap(gt3r::FontFace::Title, 12.8f)) * 0.5f,
+                         dspec::font_clip(gt3r::FontFace::Title, 12.8f, hdr_title, title_max_w),
+                         Color{250, 252, 255, 255});
 
         // ------------------------------------------------------------------------
         // 3. Horizontal Category Tab Rail (Photos 1, 4, 5)
         // ------------------------------------------------------------------------
         const float rail_inset = 10.0f;
         const UiRect rail{gx0 + rail_inset, hdr.bottom() + 6.0f, gw - rail_inset * 2.0f, 23.0f};
-        dspec::draw_aa_fill(r, rail.x, rail.y, rail.w, rail.h, 5.5f, Color{12, 16, 23, 212});
-        dspec::draw_grad_v(r, rail.x + 6.0f, rail.y + 1.0f, rail.w - 12.0f, 8.0f, Color{255, 255, 255, 10}, Color{255, 255, 255, 0});
-        dspec::draw_aa_frame(r, rail.x, rail.y, rail.w, rail.h, 5.5f, false, Color{255, 255, 255, 42});
+        dspec::draw_aa_fill(r, rail.x, rail.y, rail.w, rail.h, 5.5f, Color{14, 18, 26, 136});
+        dspec::draw_grad_v(r, rail.x + 6.0f, rail.y + 1.0f, rail.w - 12.0f, 9.0f, Color{255, 255, 255, 16}, Color{255, 255, 255, 0});
+        dspec::draw_aa_frame(r, rail.x, rail.y, rail.w, rail.h, 5.5f, false, Color{255, 255, 255, 56});
 
         if (sub) {
             const std::string back_lbl = "< " + dspec::to_upper_utf8(dspec::tr("BACK TO ", "KEMBALI KE ")) + dspec::to_upper_utf8(dspec::t(kNames[page_]));
             const float bw = std::max(78.0f, dspec::font_width(gt3r::FontFace::Title, 8.6f, back_lbl) + 18.0f);
             gt7_sub_back_btn_ = {rail.x + 6.0f, rail.y + 3.0f, bw, rail.h - 6.0f};
-            dspec::draw_aa_fill(r, gt7_sub_back_btn_.x, gt7_sub_back_btn_.y, gt7_sub_back_btn_.w, gt7_sub_back_btn_.h, 4.0f, Color{26, 32, 44, 195});
-            dspec::draw_aa_frame(r, gt7_sub_back_btn_.x, gt7_sub_back_btn_.y, gt7_sub_back_btn_.w, gt7_sub_back_btn_.h, 4.0f, false, Color{255, 255, 255, 72});
+            dspec::draw_aa_fill(r, gt7_sub_back_btn_.x, gt7_sub_back_btn_.y, gt7_sub_back_btn_.w, gt7_sub_back_btn_.h, 4.0f, Color{28, 34, 46, 145});
+            dspec::draw_aa_frame(r, gt7_sub_back_btn_.x, gt7_sub_back_btn_.y, gt7_sub_back_btn_.w, gt7_sub_back_btn_.h, 4.0f, false, Color{255, 255, 255, 82});
             dspec::font_center_in(ui, gt3r::FontFace::Title, 8.6f, gt7_sub_back_btn_.x, gt7_sub_back_btn_.w,
                                   gt7_sub_back_btn_.y + (gt7_sub_back_btn_.h - dspec::font_cap(gt3r::FontFace::Title, 8.6f)) * 0.5f,
                                   back_lbl, Color{242, 246, 254, 248});
@@ -2259,7 +2259,7 @@ private:
         } else {
             // Measure all uppercase tabs + L1/R1 keycaps and center cleanly inside rail
             constexpr float key_w = 18.0f, key_h = 11.5f;
-            float tab_em = 9.4f;
+            float tab_em = 9.5f;
             float tab_pad = 13.0f;
             float tab_gap = 6.0f;
             std::vector<std::string> labels(static_cast<size_t>(tab_count_));
@@ -2286,10 +2286,10 @@ private:
             // [L1] outline keycap (Photo 5)
             const float ky = rail.y + (rail.h - key_h) * 0.5f;
             gt7_l1_btn_ = {x - 3.0f, rail.y + 1.0f, key_w + 6.0f, rail.h - 2.0f};
-            dspec::draw_aa_frame(r, x, ky, key_w, key_h, 3.0f, false, Color{255, 255, 255, 118});
+            dspec::draw_aa_frame(r, x, ky, key_w, key_h, 3.0f, false, Color{255, 255, 255, 130});
             dspec::font_center_in(ui, gt3r::FontFace::Title, 7.0f, x, key_w,
                                   ky + (key_h - dspec::font_cap(gt3r::FontFace::Title, 7.0f)) * 0.5f,
-                                  "L1", Color{198, 208, 222, 236});
+                                  "L1", Color{210, 218, 232, 240});
             ui.touch_first(gt7_l1_btn_);
             x += (key_w + 8.0f) * shrink;
 
@@ -2300,13 +2300,13 @@ private:
                 if (active) {
                     // Subtle upward crimson glow + crisp crimson bottom underline bar flush to rail bottom (Photo 5!)
                     dspec::draw_grad_v(r, x + 2.0f, rail.bottom() - 12.0f, std::max(1.0f, w - 4.0f), 10.0f,
-                                       Color{232, 36, 54, 0}, Color{232, 36, 54, 48});
+                                       Color{232, 36, 54, 0}, Color{232, 36, 54, 54});
                     ui.fill(x + 2.0f, rail.bottom() - 2.2f, std::max(1.0f, w - 4.0f), 2.2f, Color{234, 38, 56, 255});
                     if (on_tabs_) {
                         dspec::draw_aa_frame(r, x + 1.0f, rail.y + 2.0f, std::max(2.0f, w - 2.0f), rail.h - 4.5f, 3.5f, false, Color{246, 249, 255, 175});
                     }
                 }
-                const Color tc = active ? Color{250, 252, 255, 255} : Color{156, 166, 182, 228};
+                const Color tc = active ? Color{252, 253, 255, 255} : Color{168, 178, 194, 235};
                 dspec::font_center_in(ui, gt3r::FontFace::Title, tab_em, x, w,
                                       rail.y + (rail.h - dspec::font_cap(gt3r::FontFace::Title, tab_em)) * 0.5f,
                                       dspec::font_clip(gt3r::FontFace::Title, tab_em, labels[size_t(i)], std::max(16.0f, w - 4.0f)),
@@ -2318,10 +2318,10 @@ private:
             // [R1] outline keycap (Photo 4 & 5)
             x += 8.0f * shrink;
             gt7_r1_btn_ = {x - 3.0f, rail.y + 1.0f, key_w + 6.0f, rail.h - 2.0f};
-            dspec::draw_aa_frame(r, x, ky, key_w, key_h, 3.0f, false, Color{255, 255, 255, 118});
+            dspec::draw_aa_frame(r, x, ky, key_w, key_h, 3.0f, false, Color{255, 255, 255, 130});
             dspec::font_center_in(ui, gt3r::FontFace::Title, 7.0f, x, key_w,
                                   ky + (key_h - dspec::font_cap(gt3r::FontFace::Title, 7.0f)) * 0.5f,
-                                  "R1", Color{198, 208, 222, 236});
+                                  "R1", Color{210, 218, 232, 240});
             ui.touch_first(gt7_r1_btn_);
         }
 
@@ -2337,11 +2337,12 @@ private:
         const UiRect lp{gx0, body_y, left_w, body_h};
         const UiRect rp{gx0 + left_w + col_gap, body_y, right_w, body_h};
 
-        // --- 4A. Left Panel: Frosted-Glass Settings List (Photos 1 & 3) ---
-        dspec::draw_aa_fill(r, lp.x, lp.y, lp.w, lp.h, 6.5f, Color{12, 16, 23, 206});
-        dspec::draw_aa_frame(r, lp.x, lp.y, lp.w, lp.h, 6.5f, false, Color{255, 255, 255, 44});
+        // --- 4A. Left Panel: Translucent Frosted-Glass Settings List (Photo 5!) ---
+        dspec::draw_aa_fill(r, lp.x, lp.y, lp.w, lp.h, 6.5f, Color{14, 18, 26, 136});
+        dspec::draw_grad_v(r, lp.x + 6.0f, lp.y + 1.0f, lp.w - 12.0f, 28.0f, Color{255, 255, 255, 16}, Color{255, 255, 255, 0});
+        dspec::draw_aa_frame(r, lp.x, lp.y, lp.w, lp.h, 6.5f, false, Color{255, 255, 255, 58});
 
-        const float sb_w = 2.4f;
+        const float sb_w = 2.0f;
         const float list_pad_l = 10.0f, list_pad_r = 12.0f, list_pad_v = 8.0f;
         gt7_list_rect_ = {lp.x + list_pad_l, lp.y + list_pad_v, lp.w - list_pad_l - list_pad_r, lp.h - list_pad_v * 2.0f};
 
@@ -2377,47 +2378,52 @@ private:
 
             if (row.kind == PageRow::Kind::Heading) {
                 const std::string htxt = dspec::to_upper_utf8(dspec::t(row.label));
-                dspec::font_draw(ui, gt3r::FontFace::Title, 8.4f, cr.x + 2.0f,
-                                 cr.y + (cr.h - dspec::font_cap(gt3r::FontFace::Title, 8.4f)) * 0.5f,
-                                 dspec::font_clip(gt3r::FontFace::Title, 8.4f, htxt, cr.w - 4.0f),
-                                 Color{164, 174, 190, 232});
+                dspec::font_draw(ui, gt3r::FontFace::Title, 8.6f, cr.x + 2.0f,
+                                 cr.y + (cr.h - dspec::font_cap(gt3r::FontFace::Title, 8.6f)) * 0.5f,
+                                 dspec::font_clip(gt3r::FontFace::Title, 8.6f, htxt, cr.w - 4.0f),
+                                 Color{178, 188, 204, 240});
                 continue;
             }
 
             const bool is_sel = (!on_tabs_ && int(i) == rows_.selected);
             const bool is_info = (row.kind == PageRow::Kind::Info);
 
-            // Row card container (Photos 1 & 3)
+            // Translucent smoked-glass row cards (Photo 5!)
             if (is_sel) {
-                dspec::draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.5f, Color{56, 64, 78, 214});
+                dspec::draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.5f, Color{88, 100, 118, 132});
                 dspec::draw_grad_v(r, cr.x + 4.0f, cr.y + 1.0f, cr.w - 8.0f, cr.h * 0.55f,
-                                   Color{255, 255, 255, 26}, Color{255, 255, 255, 0});
-                // Vivid crimson left vertical accent strip + soft rightward glow (Photo 1!)
-                dspec::draw_aa_fill(r, cr.x + 0.8f, cr.y + 1.4f, 2.8f, cr.h - 2.8f, 1.4f, Color{234, 38, 56, 255});
-                dspec::draw_grad_h(r, cr.x + 3.4f, cr.y + 1.8f, 20.0f, cr.h - 3.6f,
-                                   Color{234, 38, 56, 52}, Color{234, 38, 56, 0});
-                dspec::draw_aa_frame(r, cr.x, cr.y, cr.w, cr.h, 4.5f, false, Color{246, 249, 255, 224});
+                                   Color{255, 255, 255, 34}, Color{255, 255, 255, 0});
+                // Sleek crimson left vertical accent bar hugging the rounded corner cleanly + soft rightward glow
+                dspec::draw_aa_fill(r, cr.x + 1.2f, cr.y + 2.4f, 2.2f, cr.h - 4.8f, 1.1f, Color{234, 38, 56, 255});
+                dspec::draw_grad_h(r, cr.x + 3.4f, cr.y + 2.0f, 20.0f, cr.h - 4.0f,
+                                   Color{234, 38, 56, 44}, Color{234, 38, 56, 0});
+                dspec::draw_aa_frame(r, cr.x, cr.y, cr.w, cr.h, 4.5f, false, Color{248, 250, 255, 232});
             } else if (is_info) {
-                dspec::draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.5f, Color{16, 20, 28, 138});
-                dspec::draw_aa_frame(r, cr.x, cr.y, cr.w, cr.h, 4.5f, false, Color{255, 255, 255, 20});
+                dspec::draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.5f, Color{18, 22, 32, 76});
+                dspec::draw_aa_frame(r, cr.x, cr.y, cr.w, cr.h, 4.5f, false, Color{255, 255, 255, 24});
             } else {
-                dspec::draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.5f, Color{26, 31, 41, 168});
-                dspec::draw_aa_frame(r, cr.x, cr.y, cr.w, cr.h, 4.5f, false, Color{255, 255, 255, 32});
+                dspec::draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.5f, Color{28, 34, 46, 88});
+                dspec::draw_aa_frame(r, cr.x, cr.y, cr.w, cr.h, 4.5f, false, Color{255, 255, 255, 40});
             }
 
-            const Color lbl_col = !row.enabled ? Color{112, 122, 138, 190}
-                                : is_sel ? Color{252, 253, 255, 255}
-                                : is_info ? Color{166, 176, 192, 230}
-                                : Color{226, 232, 242, 244};
-            const Color val_col = row.bad ? Color{245, 96, 98, 255}
-                                : !row.enabled ? Color{112, 122, 138, 190}
-                                : is_sel ? Color{252, 253, 255, 255}
-                                : Color{228, 234, 244, 244};
+            const Color lbl_col = !row.enabled ? Color{128, 138, 154, 195}
+                                : is_sel ? Color{255, 255, 255, 255}
+                                : is_info ? Color{176, 186, 202, 236}
+                                : Color{234, 240, 248, 248};
+            const Color val_col = row.bad ? Color{248, 102, 104, 255}
+                                : !row.enabled ? Color{128, 138, 154, 195}
+                                : is_sel ? Color{255, 255, 255, 255}
+                                : Color{236, 242, 250, 248};
 
             const std::string lbl = dspec::t(row.label);
-            const std::string val = dspec::t(row.value);
-            const float ty_lbl = cr.y + (cr.h - dspec::font_cap(gt3r::FontFace::Body, 9.8f)) * 0.5f;
-            const float ty_val = cr.y + (cr.h - dspec::font_cap(gt3r::FontFace::Body, 9.6f)) * 0.5f;
+            std::string val = dspec::t(row.value);
+            if (!dspec::is_id()) {
+                if (val.rfind("Used   ", 0) == 0) val = "Used  |  " + val.substr(7);
+                else if (val.rfind("Not used   ", 0) == 0) val = "Not used  |  " + val.substr(11);
+                else if (val.rfind("For another disc   ", 0) == 0) val = "Other disc  |  " + val.substr(19);
+            }
+            const float ty_lbl = cr.y + (cr.h - dspec::font_cap(gt3r::FontFace::Body, 9.9f)) * 0.5f;
+            const float ty_val = cr.y + (cr.h - dspec::font_cap(gt3r::FontFace::Body, 9.7f)) * 0.5f;
 
             // Clip hitbox to visible viewport
             const float hy0 = std::max(cr.y, gt7_list_rect_.y);
@@ -2428,17 +2434,17 @@ private:
 
             const float right_zone_x = cr.x + cr.w * 0.45f;
             const float max_lbl_w = std::max(50.0f, (row.value.empty() && row.kind == PageRow::Kind::Info ? (cr.w - 20.0f) : (right_zone_x - cr.x - 16.0f)));
-            dspec::font_draw(ui, gt3r::FontFace::Body, 9.8f, cr.x + 10.0f, ty_lbl,
-                             dspec::font_clip(gt3r::FontFace::Body, 9.8f, lbl, max_lbl_w), lbl_col);
+            dspec::font_draw(ui, gt3r::FontFace::Body, 9.9f, cr.x + 10.0f, ty_lbl,
+                             dspec::font_clip(gt3r::FontFace::Body, 9.9f, lbl, max_lbl_w), lbl_col);
 
             if (row.kind == PageRow::Kind::Choice) {
                 const bool can_step = row.enabled && row.change;
-                constexpr float ch_sz = 8.5f;
+                constexpr float ch_sz = 10.0f;
                 const float ch_y = cr.y + (cr.h - ch_sz) * 0.5f;
                 const float back_x = right_zone_x;
                 const float fwd_x = cr.right() - 10.0f - ch_sz;
-                const Color ch_col = can_step ? (is_sel ? Color{240, 244, 252, 245} : Color{166, 176, 192, 215})
-                                              : Color{112, 122, 138, 120};
+                const Color ch_col = can_step ? (is_sel ? Color{248, 250, 255, 250} : Color{186, 196, 212, 226})
+                                              : Color{118, 128, 144, 125};
                 if (can_step) {
                     dspec::draw_atlas_icon(r, 14, 2, SDL_FRect{back_x, ch_y, ch_sz, ch_sz}, ch_col);
                     dspec::draw_atlas_icon(r, 15, 2, SDL_FRect{fwd_x, ch_y, ch_sz, ch_sz}, ch_col);
@@ -2456,32 +2462,32 @@ private:
                     const float tag_h = 12.0f;
                     const float tag_x = val_right - tag_w;
                     const float tag_y = cr.y + (cr.h - tag_h) * 0.5f;
-                    dspec::draw_aa_fill(r, tag_x, tag_y, tag_w, tag_h, 3.0f, Color{16, 20, 28, 185});
-                    dspec::draw_aa_frame(r, tag_x, tag_y, tag_w, tag_h, 3.0f, false, Color{255, 255, 255, 68});
+                    dspec::draw_aa_fill(r, tag_x, tag_y, tag_w, tag_h, 3.0f, Color{16, 20, 28, 145});
+                    dspec::draw_aa_frame(r, tag_x, tag_y, tag_w, tag_h, 3.0f, false, Color{255, 255, 255, 76});
                     dspec::font_center_in(ui, gt3r::FontFace::Title, 6.8f, tag_x, tag_w,
                                           tag_y + (tag_h - dspec::font_cap(gt3r::FontFace::Title, 6.8f)) * 0.5f,
-                                          tag_clip, Color{186, 196, 212, 232});
+                                          tag_clip, Color{198, 208, 224, 238});
                     val_right = tag_x - 6.0f;
                 }
                 const float val_left = back_x + ch_sz + 6.0f;
                 const float val_w = std::max(24.0f, val_right - val_left);
-                dspec::font_center_in(ui, gt3r::FontFace::Body, 9.6f, val_left, val_w, ty_val,
-                                      dspec::font_clip(gt3r::FontFace::Body, 9.6f, val, val_w), val_col);
+                dspec::font_center_in(ui, gt3r::FontFace::Body, 9.7f, val_left, val_w, ty_val,
+                                      dspec::font_clip(gt3r::FontFace::Body, 9.7f, val, val_w), val_col);
             } else if (row.kind == PageRow::Kind::Slider) {
                 // Right-aligned value text + sleek track with crimson vertical pill thumb (Photo 1!)
-                const std::string vclip = dspec::font_clip(gt3r::FontFace::Title, 9.4f, val, 78.0f);
-                const float vw = std::ceil(dspec::font_width(gt3r::FontFace::Title, 9.4f, vclip));
-                dspec::font_right(ui, gt3r::FontFace::Title, 9.4f, cr.right() - 10.0f,
-                                  cr.y + (cr.h - dspec::font_cap(gt3r::FontFace::Title, 9.4f)) * 0.5f,
+                const std::string vclip = dspec::font_clip(gt3r::FontFace::Title, 9.5f, val, 78.0f);
+                const float vw = std::ceil(dspec::font_width(gt3r::FontFace::Title, 9.5f, vclip));
+                dspec::font_right(ui, gt3r::FontFace::Title, 9.5f, cr.right() - 10.0f,
+                                  cr.y + (cr.h - dspec::font_cap(gt3r::FontFace::Title, 9.5f)) * 0.5f,
                                   vclip, val_col);
                 const float tx = right_zone_x;
                 const float tw = std::max(36.0f, (cr.right() - 10.0f - vw - 10.0f) - tx);
                 constexpr float th = 2.8f;
                 const float ty = cr.y + (cr.h - th) * 0.5f;
-                dspec::draw_aa_fill(r, tx, ty, tw, th, 1.4f, Color{255, 255, 255, 44});
+                dspec::draw_aa_fill(r, tx, ty, tw, th, 1.4f, Color{255, 255, 255, 52});
                 const float frac = std::clamp(row.fraction, 0.0f, 1.0f);
                 const float fw = tw * frac;
-                if (fw > 1.0f) dspec::draw_aa_fill(r, tx, ty, fw, th, 1.4f, Color{220, 228, 240, 236});
+                if (fw > 1.0f) dspec::draw_aa_fill(r, tx, ty, fw, th, 1.4f, Color{226, 232, 244, 242});
                 // Crimson rounded vertical pill thumb
                 const float thumb_w = 3.4f, thumb_h = 9.5f;
                 const float thumb_x = tx + fw - thumb_w * 0.5f;
@@ -2489,20 +2495,20 @@ private:
                 dspec::draw_aa_fill(r, thumb_x, thumb_y, thumb_w, thumb_h, 1.6f, Color{234, 38, 56, 255});
                 if (place.card.h > 0.0f) place.track = {tx, place.card.y, tw, place.card.h};
             } else if (row.kind == PageRow::Kind::Action) {
-                constexpr float ch_sz = 8.5f;
+                constexpr float ch_sz = 10.0f;
                 const float fwd_x = cr.right() - 10.0f - ch_sz;
                 dspec::draw_atlas_icon(r, 15, 2, SDL_FRect{fwd_x, cr.y + (cr.h - ch_sz) * 0.5f, ch_sz, ch_sz},
-                                       is_sel ? Color{246, 249, 255, 248} : Color{168, 178, 194, 215});
+                                       is_sel ? Color{250, 252, 255, 252} : Color{186, 196, 212, 224});
                 if (!val.empty()) {
                     const float vw_max = std::max(24.0f, fwd_x - right_zone_x - 6.0f);
-                    dspec::font_right(ui, gt3r::FontFace::Body, 9.4f, fwd_x - 6.0f, ty_val,
-                                      dspec::font_clip(gt3r::FontFace::Body, 9.4f, val, vw_max),
-                                      row.bad ? Color{245, 96, 98, 255} : Color{184, 194, 210, 235});
+                    dspec::font_right(ui, gt3r::FontFace::Body, 9.5f, fwd_x - 6.0f, ty_val,
+                                      dspec::font_clip(gt3r::FontFace::Body, 9.5f, val, vw_max),
+                                      row.bad ? Color{248, 102, 104, 255} : Color{198, 208, 222, 240});
                 }
             } else if (!val.empty()) {
                 const float vw_max = std::max(24.0f, cr.right() - 10.0f - right_zone_x);
-                dspec::font_right(ui, gt3r::FontFace::Body, 9.2f, cr.right() - 10.0f, ty_val,
-                                  dspec::font_clip(gt3r::FontFace::Body, 9.2f, val, vw_max), val_col);
+                dspec::font_right(ui, gt3r::FontFace::Body, 9.3f, cr.right() - 10.0f, ty_val,
+                                  dspec::font_clip(gt3r::FontFace::Body, 9.3f, val, vw_max), val_col);
             }
 
             if (place.card.h > 0.0f) {
@@ -2511,109 +2517,121 @@ private:
             }
         }
 
-        SDL_SetRenderClipRect(r, had_clip ? &prev_clip : nullptr);
-
-        // Slim right vertical scrollbar (Photo 1)
-        const float sb_x = lp.right() - 6.5f;
-        dspec::draw_aa_fill(r, sb_x, gt7_list_rect_.y, sb_w, gt7_list_rect_.h, 1.2f, Color{255, 255, 255, 22});
-        if (gt7_scroll_max_ > 0.5f && content_h > 1.0f) {
-            const float vis_frac = std::clamp(gt7_list_rect_.h / content_h, 0.14f, 1.0f);
-            const float thumb_h = std::max(18.0f, gt7_list_rect_.h * vis_frac);
-            const float ratio = std::clamp(gt7_scroll_y_ / gt7_scroll_max_, 0.0f, 1.0f);
-            const float thumb_y = gt7_list_rect_.y + (gt7_list_rect_.h - thumb_h) * ratio;
-            dspec::draw_aa_fill(r, sb_x, thumb_y, sb_w, thumb_h, 1.2f, Color{216, 226, 240, 175});
-        } else {
-            dspec::draw_aa_fill(r, sb_x, gt7_list_rect_.y, sb_w, gt7_list_rect_.h, 1.2f, Color{168, 180, 200, 90});
+        // Soft edge fade at top/bottom when scrollable so partially visible rows melt smoothly
+        if (gt7_scroll_y_ > 1.5f) {
+            dspec::draw_grad_v(r, gt7_list_rect_.x, gt7_list_rect_.y, gt7_list_rect_.w, 12.0f,
+                               Color{12, 16, 23, 155}, Color{12, 16, 23, 0});
+        }
+        if (gt7_scroll_y_ < gt7_scroll_max_ - 1.5f) {
+            dspec::draw_grad_v(r, gt7_list_rect_.x, gt7_list_rect_.bottom() - 14.0f, gt7_list_rect_.w, 14.0f,
+                               Color{12, 16, 23, 0}, Color{12, 16, 23, 175});
         }
 
-        // --- 4B. Right Panel: CONTEXT INSPECTOR + 2x2 Profile Telemetry (Photos 1, 3, 4) ---
-        dspec::draw_aa_fill(r, rp.x, rp.y, rp.w, rp.h, 6.5f, Color{12, 16, 23, 210});
-        dspec::draw_aa_frame(r, rp.x, rp.y, rp.w, rp.h, 6.5f, false, Color{255, 255, 255, 44});
+        SDL_SetRenderClipRect(r, had_clip ? &prev_clip : nullptr);
+
+        // Subtle inset right vertical scrollbar (Photo 5!)
+        const float sb_x = lp.right() - 6.0f;
+        const float sb_y = gt7_list_rect_.y + 4.0f;
+        const float sb_h = std::max(24.0f, gt7_list_rect_.h - 8.0f);
+        dspec::draw_aa_fill(r, sb_x, sb_y, sb_w, sb_h, 1.0f, Color{255, 255, 255, 18});
+        if (gt7_scroll_max_ > 0.5f && content_h > 1.0f) {
+            const float vis_frac = std::clamp(gt7_list_rect_.h / content_h, 0.14f, 1.0f);
+            const float thumb_h = std::max(18.0f, sb_h * vis_frac);
+            const float ratio = std::clamp(gt7_scroll_y_ / gt7_scroll_max_, 0.0f, 1.0f);
+            const float thumb_y = sb_y + (sb_h - thumb_h) * ratio;
+            dspec::draw_aa_fill(r, sb_x, thumb_y, sb_w, thumb_h, 1.0f, Color{216, 226, 240, 122});
+        } else {
+            dspec::draw_aa_fill(r, sb_x, sb_y, sb_w, sb_h, 1.0f, Color{168, 180, 200, 62});
+        }
+
+        // --- 4B. Right Panel: Translucent CONTEXT INSPECTOR + 2x2 Profile Telemetry (Photos 1, 3, 4, 5) ---
+        dspec::draw_aa_fill(r, rp.x, rp.y, rp.w, rp.h, 6.5f, Color{14, 18, 26, 138});
+        dspec::draw_aa_frame(r, rp.x, rp.y, rp.w, rp.h, 6.5f, false, Color{255, 255, 255, 58});
 
         // Inspector Header Strip (Photo 4)
         constexpr float insp_hdr_h = 25.0f;
         dspec::draw_grad_v(r, rp.x + 4.0f, rp.y + 1.0f, rp.w - 8.0f, insp_hdr_h - 1.0f,
-                           Color{255, 255, 255, 18}, Color{255, 255, 255, 6});
-        ui.fill(rp.x + 1.0f, rp.y + insp_hdr_h, rp.w - 2.0f, 1.0f, Color{255, 255, 255, 34});
-        constexpr float doc_sz = 10.5f;
+                           Color{255, 255, 255, 24}, Color{255, 255, 255, 8});
+        ui.fill(rp.x + 1.0f, rp.y + insp_hdr_h, rp.w - 2.0f, 1.0f, Color{255, 255, 255, 42});
+        constexpr float doc_sz = 11.0f;
         dspec::draw_atlas_icon(r, 13, 2, SDL_FRect{rp.x + 11.0f, rp.y + (insp_hdr_h - doc_sz) * 0.5f, doc_sz, doc_sz},
-                               Color{226, 234, 246, 240});
-        dspec::font_draw(ui, gt3r::FontFace::Title, 9.8f, rp.x + 11.0f + doc_sz + 6.0f,
-                         rp.y + (insp_hdr_h - dspec::font_cap(gt3r::FontFace::Title, 9.8f)) * 0.5f,
-                         dspec::tr("CONTEXT INSPECTOR", "INSPEKTOR KONTEKS"), Color{246, 249, 255, 252});
+                               Color{236, 242, 252, 246});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 10.0f, rp.x + 11.0f + doc_sz + 6.0f,
+                         rp.y + (insp_hdr_h - dspec::font_cap(gt3r::FontFace::Title, 10.0f)) * 0.5f,
+                         dspec::tr("CONTEXT INSPECTOR", "INSPEKTOR KONTEKS"), Color{250, 252, 255, 255});
 
         // Bottom 2x2 Profile Grid Geometry
-        constexpr float prof_h = 98.0f;
+        constexpr float prof_h = 92.0f;
         const float prof_top = rp.bottom() - prof_h;
-        ui.fill(rp.x + 10.0f, prof_top, rp.w - 20.0f, 1.0f, Color{255, 255, 255, 30});
+        ui.fill(rp.x + 10.0f, prof_top, rp.w - 20.0f, 1.0f, Color{255, 255, 255, 36});
 
-        // Upper Description Block
+        // Upper Description Block (larger, crisper typography matching Photo 5)
         const float desc_x = rp.x + 11.0f;
         const float desc_w = rp.w - 22.0f;
-        float dy = rp.y + insp_hdr_h + 10.0f;
+        float dy = rp.y + insp_hdr_h + 11.0f;
         const PageRow* sel = (rows_.selected >= 0 && rows_.selected < int(rows_.rows.size())) ? &rows_.rows[size_t(rows_.selected)] : nullptr;
         const std::string opt_title = sel ? dspec::to_upper_utf8(dspec::t(sel->label)) : dspec::to_upper_utf8(dspec::t(kNames[page_]));
-        dspec::font_draw(ui, gt3r::FontFace::Title, 10.4f, desc_x, dy,
-                         dspec::font_clip(gt3r::FontFace::Title, 10.4f, opt_title, desc_w), Color{250, 252, 255, 255});
-        dy += dspec::font_cap(gt3r::FontFace::Title, 10.4f) + 7.0f;
+        dspec::font_draw(ui, gt3r::FontFace::Title, 11.0f, desc_x, dy,
+                         dspec::font_clip(gt3r::FontFace::Title, 11.0f, opt_title, desc_w), Color{252, 253, 255, 255});
+        dy += dspec::font_cap(gt3r::FontFace::Title, 11.0f) + 7.5f;
 
         const std::string help_s = sel ? gt7_inspector_help(*sel)
                                        : std::string(dspec::tr("Select an option on the left to inspect or adjust its configuration.",
                                                                "Pilih pengaturan di sebelah kiri untuk melihat detail atau mengubahnya."));
         const float max_desc_y = prof_top - (name_field_.active() || !message_.empty() ? 24.0f : 8.0f);
-        for (const std::string& line : dspec::font_wrap(gt3r::FontFace::Body, 8.8f, help_s, desc_w)) {
-            if (dy + 10.0f > max_desc_y) break;
-            dspec::font_draw(ui, gt3r::FontFace::Body, 8.8f, desc_x, dy, line, Color{202, 212, 226, 238});
-            dy += 11.5f;
+        for (const std::string& line : dspec::font_wrap(gt3r::FontFace::Body, 9.4f, help_s, desc_w)) {
+            if (dy + 11.0f > max_desc_y) break;
+            dspec::font_draw(ui, gt3r::FontFace::Body, 9.4f, desc_x, dy, line, Color{218, 226, 238, 245});
+            dy += 12.6f;
         }
         if (sel && !sel->tag.empty() && dy + 13.0f <= max_desc_y) {
-            dy += 3.0f;
-            dspec::font_draw(ui, gt3r::FontFace::Title, 7.6f, desc_x, dy,
-                             dspec::font_clip(gt3r::FontFace::Title, 7.6f,
+            dy += 3.5f;
+            dspec::font_draw(ui, gt3r::FontFace::Title, 7.8f, desc_x, dy,
+                             dspec::font_clip(gt3r::FontFace::Title, 7.8f,
                                               std::string(dspec::tr("NOTE: ", "CATATAN: ")) + dspec::to_upper_utf8(dspec::t(sel->tag)), desc_w),
-                             Color{238, 178, 92, 240});
+                             Color{242, 186, 98, 245});
         }
         if (name_field_.active()) {
             const std::string nf = std::string(dspec::tr("Name: ", "Nama: ")) + name_field_.text + "_";
-            dspec::font_draw(ui, gt3r::FontFace::Body, 8.6f, desc_x, prof_top - 16.0f,
-                             dspec::font_clip(gt3r::FontFace::Body, 8.6f, nf, desc_w), dspec::pal::kGold);
+            dspec::font_draw(ui, gt3r::FontFace::Body, 8.8f, desc_x, prof_top - 16.0f,
+                             dspec::font_clip(gt3r::FontFace::Body, 8.8f, nf, desc_w), dspec::pal::kGold);
         } else if (!message_.empty()) {
-            dspec::font_draw(ui, gt3r::FontFace::Body, 8.4f, desc_x, prof_top - 16.0f,
-                             dspec::font_clip(gt3r::FontFace::Body, 8.4f, message_, desc_w),
+            dspec::font_draw(ui, gt3r::FontFace::Body, 8.6f, desc_x, prof_top - 16.0f,
+                             dspec::font_clip(gt3r::FontFace::Body, 8.6f, message_, desc_w),
                              message_bad_ ? dspec::pal::kBad : dspec::pal::kGood);
         }
 
-        // Bottom 2x2 Profile Telemetry Cards (Photos 1 & 3)
+        // Bottom 2x2 Profile Telemetry Cards (Photos 1, 3, 5)
         std::string prof_heading;
         std::array<ProfileTile, 4> tiles;
         gt7_profile_cards(app, prof_heading, tiles);
-        dspec::font_draw(ui, gt3r::FontFace::Title, 8.0f, desc_x, prof_top + 8.0f,
-                         dspec::font_clip(gt3r::FontFace::Title, 8.0f, prof_heading, desc_w), Color{164, 174, 190, 232});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 8.2f, desc_x, prof_top + 8.0f,
+                         dspec::font_clip(gt3r::FontFace::Title, 8.2f, prof_heading, desc_w), Color{178, 188, 204, 240});
 
-        const float grid_y = prof_top + 22.0f;
+        const float grid_y = prof_top + 21.0f;
         const float grid_gap = 5.0f;
         const float cell_w = (desc_w - grid_gap) * 0.5f;
-        const float cell_h = (rp.bottom() - 10.0f - grid_y - grid_gap) * 0.5f;
+        const float cell_h = (rp.bottom() - 9.0f - grid_y - grid_gap) * 0.5f;
         for (int k = 0; k < 4; ++k) {
             const int col = k % 2;
             const int row = k / 2;
             const UiRect tc{desc_x + float(col) * (cell_w + grid_gap), grid_y + float(row) * (cell_h + grid_gap), cell_w, cell_h};
-            dspec::draw_aa_fill(r, tc.x, tc.y, tc.w, tc.h, 4.5f, Color{25, 31, 41, 172});
-            dspec::draw_aa_frame(r, tc.x, tc.y, tc.w, tc.h, 4.5f, false, Color{255, 255, 255, 34});
-            dspec::font_draw(ui, gt3r::FontFace::Title, 6.9f, tc.x + 7.0f, tc.y + 5.5f,
-                             dspec::font_clip(gt3r::FontFace::Title, 6.9f, tiles[size_t(k)].label, tc.w - 14.0f),
-                             Color{152, 162, 178, 228});
-            dspec::font_draw(ui, gt3r::FontFace::Title, 9.6f, tc.x + 7.0f, tc.y + tc.h - 14.5f,
-                             dspec::font_clip(gt3r::FontFace::Title, 9.6f, tiles[size_t(k)].value, tc.w - 14.0f),
-                             Color{248, 250, 255, 255});
+            dspec::draw_aa_fill(r, tc.x, tc.y, tc.w, tc.h, 4.5f, Color{30, 36, 48, 102});
+            dspec::draw_aa_frame(r, tc.x, tc.y, tc.w, tc.h, 4.5f, false, Color{255, 255, 255, 44});
+            dspec::font_draw(ui, gt3r::FontFace::Title, 7.3f, tc.x + 7.5f, tc.y + 5.5f,
+                             dspec::font_clip(gt3r::FontFace::Title, 7.3f, tiles[size_t(k)].label, tc.w - 15.0f),
+                             Color{168, 178, 194, 236});
+            dspec::font_draw(ui, gt3r::FontFace::Title, 10.2f, tc.x + 7.5f, tc.y + 15.5f,
+                             dspec::font_clip(gt3r::FontFace::Title, 10.2f, tiles[size_t(k)].value, tc.w - 15.0f),
+                             Color{252, 253, 255, 255});
         }
 
         // ------------------------------------------------------------------------
-        // 5. Full-Width Bottom Footer Dock with Outlined PS Ring Buttons (Photo 3!)
+        // 5. Full-Width Translucent Bottom Footer Dock with Outlined PS Ring Buttons (Photo 3!)
         // ------------------------------------------------------------------------
         const UiRect foot{0.0f, H - foot_h, W, foot_h};
-        dspec::draw_grad_v(r, foot.x, foot.y, foot.w, foot.h, Color{10, 14, 21, 224}, Color{6, 9, 14, 244});
-        ui.fill(0.0f, foot.y, W, 1.0f, Color{255, 255, 255, 42});
+        dspec::draw_grad_v(r, foot.x, foot.y, foot.w, foot.h, Color{10, 14, 21, 148}, Color{6, 9, 14, 184});
+        ui.fill(0.0f, foot.y, W, 1.0f, Color{255, 255, 255, 50});
 
         const std::string sel_lbl = (sel && !sel->press_hint.empty()) ? dspec::to_upper_utf8(dspec::t(sel->press_hint))
                                   : (sel && sel->kind == PageRow::Kind::Choice) ? dspec::tr("CHANGE", "UBAH")
@@ -2624,19 +2642,19 @@ private:
                                             : std::string();
         const std::string back_lbl = dspec::tr("BACK", "KEMBALI");
 
-        constexpr float ico_s = 12.5f;
+        constexpr float ico_s = 12.8f;
         constexpr float p_gap = 20.0f;
-        const float w_sel = ico_s + 5.0f + dspec::font_width(gt3r::FontFace::Title, 9.2f, sel_lbl);
-        const float w_opt = has_opt ? (ico_s + 5.0f + dspec::font_width(gt3r::FontFace::Title, 9.2f, opt_lbl)) : 0.0f;
-        const float w_back = ico_s + 5.0f + dspec::font_width(gt3r::FontFace::Title, 9.2f, back_lbl);
+        const float w_sel = ico_s + 5.0f + dspec::font_width(gt3r::FontFace::Title, 9.4f, sel_lbl);
+        const float w_opt = has_opt ? (ico_s + 5.0f + dspec::font_width(gt3r::FontFace::Title, 9.4f, opt_lbl)) : 0.0f;
+        const float w_back = ico_s + 5.0f + dspec::font_width(gt3r::FontFace::Title, 9.4f, back_lbl);
         const float total_pw = w_sel + (has_opt ? (p_gap + w_opt) : 0.0f) + p_gap + w_back;
         float px = (W - total_pw) * 0.5f;
         const float py_ico = foot.y + (foot.h - ico_s) * 0.5f;
-        const float py_txt = foot.y + (foot.h - dspec::font_cap(gt3r::FontFace::Title, 9.2f)) * 0.5f;
+        const float py_txt = foot.y + (foot.h - dspec::font_cap(gt3r::FontFace::Title, 9.4f)) * 0.5f;
 
         // Blue (X) SELECT
         dspec::draw_atlas_icon(r, 0, 4, SDL_FRect{px, py_ico, ico_s, ico_s});
-        dspec::font_draw(ui, gt3r::FontFace::Title, 9.2f, px + ico_s + 5.0f, py_txt, sel_lbl, Color{240, 245, 252, 248});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 9.4f, px + ico_s + 5.0f, py_txt, sel_lbl, Color{244, 248, 255, 252});
         gt7_foot_sel_btn_ = {px - 6.0f, foot.y, w_sel + 12.0f, foot.h};
         ui.touch_first(gt7_foot_sel_btn_);
         px += w_sel + p_gap;
@@ -2644,7 +2662,7 @@ private:
         // Pink (Square) OPTION (when row supports Square secondary action)
         if (has_opt) {
             dspec::draw_atlas_icon(r, 1, 4, SDL_FRect{px, py_ico, ico_s, ico_s});
-            dspec::font_draw(ui, gt3r::FontFace::Title, 9.2f, px + ico_s + 5.0f, py_txt, opt_lbl, Color{240, 245, 252, 248});
+            dspec::font_draw(ui, gt3r::FontFace::Title, 9.4f, px + ico_s + 5.0f, py_txt, opt_lbl, Color{244, 248, 255, 252});
             gt7_foot_opt_btn_ = {px - 6.0f, foot.y, w_opt + 12.0f, foot.h};
             ui.touch_first(gt7_foot_opt_btn_);
             px += w_opt + p_gap;
@@ -2652,7 +2670,7 @@ private:
 
         // Green (Triangle) BACK
         dspec::draw_atlas_icon(r, 2, 4, SDL_FRect{px, py_ico, ico_s, ico_s});
-        dspec::font_draw(ui, gt3r::FontFace::Title, 9.2f, px + ico_s + 5.0f, py_txt, back_lbl, Color{240, 245, 252, 248});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 9.4f, px + ico_s + 5.0f, py_txt, back_lbl, Color{244, 248, 255, 252});
         gt7_foot_back_btn_ = {px - 6.0f, foot.y, w_back + 12.0f, foot.h};
         ui.touch_first(gt7_foot_back_btn_);
         app.set_back_button(gt7_foot_back_btn_);
