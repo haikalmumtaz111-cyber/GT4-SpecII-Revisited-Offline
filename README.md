@@ -28,13 +28,15 @@
   <a href="https://www.paypal.com/paypalme/sxdot"><img src="https://img.shields.io/badge/PayPal-sxdot-003087?style=for-the-badge&logo=paypal&logoColor=white" alt="PayPal" height="50"></a>
 </p>
 
-# GT4 D-Spec 7 (GT4 R-Spec Offline Android Fork)
+# GT4 D-Spec 7 / GTD APEX (GT4 R-Spec Offline Android Fork)
 
-> **Fork khusus Android Offline** dari [GT4 R-Spec](https://github.com/sxdot/GT4-SpecII-Revisited) (`org.gt4revisited.gt4r.specii.offline`, label **GT4 D-Spec 7**) dengan rombak antarmuka **Native HD UI v5** (GT7 Dark Glass & AC EVO Paddock 3D Showroom), tata letak aman untuk tombol sentuh Android, dukungan bahasa **English / Bahasa Indonesia**, **F1 2026 Telemetry HUD**, dan **Universal FPV Cinema Drone Camera**.
+> **Fork khusus Android Offline** dari [GT4 R-Spec](https://github.com/sxdot/GT4-SpecII-Revisited) (`org.gt4revisited.gt4r.specii.offline`, launcher saat ini **GT4 D-Spec 7**, identitas UI aktif **`GTD APEX | SPEC II`**) dengan rombak antarmuka **Native HD UI v5** + layar aplikasi Anti-AI-Slop (*Hub Editorial Left-Rail*, *Settings Split-Deck*, *Quick Race Polyphony Briefing*), tata letak aman untuk tombol sentuh Android 22:9, dukungan bahasa **English / Bahasa Indonesia**, **F1 2026 Telemetry HUD**, dan **Universal FPV Cinema Drone Camera**.
 >
 > - **Download APK Android (`arm64-v8a`, permanently signed):** [Release `offline-latest`](https://github.com/haikalmumtaz111-cyber/GT4-SpecII-Revisited-Offline/releases/tag/offline-latest)
 > - **Catatan Progres & Roadmap UI v5:** [`docs/DSPEC7_PROGRESS.md`](docs/DSPEC7_PROGRESS.md)
 > - **Dokumentasi Arsitektur & Panduan Build:** [`docs/DSPEC7_ARCHITECTURE.md`](docs/DSPEC7_ARCHITECTURE.md)
+> - **Panduan Brand & Arsip Logo (`GTD APEX` / `GTD CORSA`):** [`docs/brand/BRAND_GUIDE.md`](docs/brand/BRAND_GUIDE.md)
+> - **Aturan Workspace & Standar Anti-AI-Slop:** [`AGENTS.md`](AGENTS.md)
 
 ---
 

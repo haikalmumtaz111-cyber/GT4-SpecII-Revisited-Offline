@@ -11,10 +11,16 @@ Panduan teknis lengkap untuk arsitektur **GT4 D-Spec 7 Native HD UI (UI v5)**, a
 | `src/gt4r/app/dspec_menu_ui.h` | Deklarasi class `DspecMenuUi`, enum `PageKind` (14 halaman termasuk `QuickTunePopup`), cache tekstur GT4/disk, `SectorMap`, hitboxes, dan state navigasi/fade. |
 | `src/gt4r/app/dspec_menu_ui.cpp` | Siklus hidup tekstur (`load_tex`, `release_textures`), SDF 9-slice anti-aliased (`draw_aa_fill`, `draw_aa_frame`), `draw_widget_image` (dengan fallback `MakerRoot` image-pack), transisi dip-to-black + deteksi modal (`SettingPopup`/`QuickTunePopup`), Garage/Online hop, serta implementasi `TopRoot`, `GameRoot`, `CategoryRoot`, `CourseRoot`, dan `ConfirmDialog`. |
 | `src/gt4r/app/dspec_menu_ui_v5.cpp` | Implementasi Bab A & B v5: `MakerRoot`, `CarRoot`, `SettingPopup`, `QuickGrid`, `QuickTunePopup`, `OptionRoot`, `ReplayTheaterRoot`, `LobbyRoot`, `HomeRoot`, parser telemetri `SpecDb`, ekstraktor warna cat `collect_specdb_paints`, widget cycler `cycle_popup_widget`, `set_slider_value_live`, dan helper F1 Broadcast (`resolve_tire_badge`, `draw_slanted_quad_v`, `draw_smooth_tire_ring`, `draw_qt_tire_schematic`). |
-| `src/gt4r/app/dspec_ui.h` / `dspec_ui.cpp` | Utilitas inti D-Spec 7: terjemahan `dspec::tr(en, id)`, font HiDPI Barlow (`font_draw`, `font_center_in`, `font_right`, `font_width`, `font_clip`), gradasi `draw_grad_v`/`draw_grad_h`, dan `compute_safe_zone(app, ui)`. |
+| `src/gt4r/app/dspec_ui.h` / `dspec_ui.cpp` | Utilitas inti D-Spec 7 / GTD APEX: terjemahan `dspec::tr(en, id)` & `dspec::t()`, font HiDPI Barlow (`font_draw`, `font_center_in`, `font_right`, `font_width`, `font_clip`), gradasi `draw_grad_v`/`draw_grad_h`, SDF 9-slice (`draw_aa_fill`/`draw_aa_frame`), `draw_editorial_hero_backdrop`, `draw_settings_badge_right`, dan `compute_safe_zone(app, ui)`. |
+| `src/gt4r/app/screen_hub.cpp` | Beranda / Hub — **Opsi B GT7 Editorial Left-Rail** (Anti-AI-Slop *Museum Minimalism*, 70% sinema Cadillac V-Series.R + 30% lembar kaca frosted kiri + popover `ALAT & UTILITAS`). |
+| `src/gt4r/app/screen_settings.cpp` / `settings_help.cpp` | Pengaturan Aplikasi — **Opsi 2 GT7 Dark Glass Split-Deck** (*true translucent frosted glass*, rail tab `[L1]..[R1]`, `INSPEKTOR KONTEKS` 110 entri EN/ID + 4 kartu profil live 2×2). |
+| `src/gt4r/app/screen_quick_race.cpp` | Balap Cepat — **Opsi C Polyphony Race Briefing** (38% banner foto sirkuit full-bleed + peta vektor GTCM, 62% pita *true translucent frosted glass*, grid sirkuit `Page::Courses`, dan kolom briefing mobil & AI). |
+| `src/gt4r/app/car_icon.h` / `car_picker.cpp` / `car_preview3d.h/.cpp` | Pemilihan mobil & preview 3D showroom: `CarIcon::is_opaque()` untuk membedakan foto mod vs cutout bawaan GT4, strip 7 mobil 2D ringan + 1 panggung 3D penuh, dan `CarPreview3D::release()` untuk mencegah 5 FPS & OOM Android. |
 | `src/gt4r/app/menu_cars.h` / `menu_cars.cpp` | Renderer mobil 3D untuk `CarRoot` & `SettingPopup`: `set_hide_stage`, `set_paddock_turntable`, `set_paddock_reflection`, `last_car_yaw()`, serta proyeksi 3D `draw_paddock_turntable` langsung pada bidang `y = 0`. |
 | `packaging/make_brand_central_art.py` | Generator deterministik Python (Pillow, 4× supersampled) untuk `brand_central_icons.png` dan `gt4_dspec_badge.png`. |
-| `packaging/dspec_ui/*.png` | 13 aset PNG HD yang di-embed langsung ke biner lewat `CMakeLists.txt` (`gt4r_dspec_art` → `namespace gt4r::dspec_art`). |
+| `packaging/dspec_ui/*.png` | **14 aset PNG HD** yang di-embed langsung ke biner lewat `CMakeLists.txt` (`gt4r_dspec_art` → `namespace gt4r::dspec_art`). |
+| `docs/brand/` | Arsip identitas brand **`GTD APEX`** & **`GTD CORSA`** (`BRAND_GUIDE.md`, master lockup PNG, emblem Corsa 512×512 transparan, dan 3 konsep preview). |
+| `AGENTS.md` | Aturan permanen workspace: auto-sync progres ke `Gaming-Station.`, **8 Standar Desain Anti-AI-Slop**, dan disiplin build `-Werror=narrowing` + bersih submodule. |
 | `CMakeLists.txt` | Konfigurasi `GT4R_DSPEC_ART_FILES` dan custom command `EmbedFiles.cmake` untuk menghasilkan `generated/dspec_art_data.cpp`. |
 | `.github/workflows/offline-android.yml` | Pipeline CI otomatis build APK `arm64-v8a` signed release saat push ke `main` + upload artifact & release `offline-latest`. |
 
@@ -39,7 +45,7 @@ Semua file di bawah ini di-embed ke target `gt4r_dspec_art`. **Penting:** `gt3r:
 | `brand_central_icons.png` | `kBrandCentralIconsPng` | Atlas 1024×320 RGBA (16 kolom × 5 baris, 64×64/sel) |
 | `paddock_garage_bg.png` | `kPaddockGarageBgPng` | Garasi paddock flat-floor dark concrete (50mm DOF, tanpa garis lantai) |
 | `gt4_dspec_badge.png` | `kGt4DspecBadgePng` | Badge motorsport miring `GT4 D-SPEC 7` (256×128 RGBA, 4× SS) |
-| `gt4_dspec_settings_badge.png` | `kGt4DspecSettingsBadgePng` | Lockup horizontal `GT4 D-SPEC 7` + 3 swoosh merah + `SPEC II REVISITED` untuk header `SettingsScreen` Opsi 2 (290×80 RGBA, 4× SS) |
+| `gt4_dspec_settings_badge.png` | `kGt4DspecSettingsBadgePng` | Lockup UI **`GTD APEX \| SPEC II`** (emblem Corsa geometris + crimson slash `#E82438` + `GTD APEX` chevron `A` + `SPEC II` tajam, `761×160` RGBA 4× SS, rasio `4.76:1`) untuk `HubScreen`, `SettingsScreen`, dan footer `QuickRaceScreen` |
 
 ### Peta Atlas `brand_central_icons.png` (64×64 per sel)
 
@@ -92,35 +98,46 @@ python3 packaging/make_brand_central_art.py
 
 ### D. Skema Warna Ban F1 Pirelli & Kompatibilitas Compiler Android NDK
 - **Prioritas parsing compound (`resolve_tire_badge`):** Cek `RSH`/`RH`/`R1`/`R2` **sebelum** `RS`/`SH` agar `"RSH"` tidak pernah salah cocok ke Soft (`RS`) atau Sports Hard (`SH`). Skema warna F1 autentik: Hard/Super Hard = **Putih Pirelli (`H`)**, Medium = **Kuning Emas (`M`)**, Soft/Super Soft = **Merah (`S`)**, Sports = **Cyan**, Normal = **Silver**, Dirt = **Oranye**, Snow = **Biru Es**.
-- **Kapitalisasi UTF-8 (`to_upper_v5`):** Mendukung huruf beraksen Latin-1 UTF-8 (`0xC3 0xA0..0xBE` → `-0x20`) agar nama sirkuit seperti `NÜRBURGRING` dan `CÔTE D'AZUR` tidak patah jadi `NüRBURGRING`.
-- **Hindari `-Wnarrowing` di Clang NDK:** Android NDK Clang memperlakukan penyempitan `int` → `u8` di dalam inisialisasi kurung kurawal `Color{...}` sebagai **hard error** (walau GCC Linux hanya memberi warning). Selalu bungkus ekspresi dinamis dengan `u8(...)`.
+- **Kapitalisasi UTF-8 (`to_upper_utf8`):** Mendukung huruf beraksen Latin-1 UTF-8 (`0xC3 0xA0..0xBE` → `-0x20`) agar nama sirkuit seperti `NÜRBURGRING` dan `CÔTE D'AZUR` tidak patah jadi `NüRBURGRING`.
+- **Hindari `-Wnarrowing` di Clang NDK:** Android NDK Clang memperlakukan penyempitan `int` → `u8` di dalam inisialisasi kurung kurawal `Color{...}` sebagai **hard error** (walau GCC Linux hanya memberi warning). Selalu bungkus ekspresi dinamis dengan `u8(...)` dan uji kompilasi lokal dengan `-DCMAKE_CXX_FLAGS="-Werror=narrowing"`.
 
-### E. Smooth Scroll, Clipping & Touch Drag (`OptionRoot`)
-- **Viewport clipping (`SDL_SetRenderClipRect`):** Kartu di kolom tengah `OptionRoot` selalu di-clip ketat ke `option_list_rect_` (sambil menyimpan & mengembalikan clip rect sebelumnya), dan hitbox tap (`option_hits_`) juga dipotong ke area terlihat agar item di luar viewport tidak bisa menerima sentuhan.
-- **Pemisahan Auto-Scroll Fokus vs Touch Drag:** Auto-scroll untuk mengikuti fokus D-Pad hanya berjalan saat `sel_flat != option_last_sel_flat_`, sehingga geser jari bebas (`PointerInput::Action::Kind::Drag`) tidak tertarik balik ke item fokus.
-- **Helper Bahasa:** Gunakan `dspec::is_id()` dan `dspec::tr(en, id)` dari `src/gt4r/app/dspec_ui.h`.
+### E. Smooth Scroll, Clipping & Touch Drag (`OptionRoot`, `SettingsScreen`, `QuickRaceScreen`)
+- **Viewport clipping (`SDL_SetRenderClipRect`):** Daftar yang dapat di-scroll selalu di-clip ketat ke area list (sambil menyimpan & mengembalikan clip rect sebelumnya), dan hitbox tap dipotong ke area terlihat agar item di luar viewport tidak bisa menerima sentuhan.
+- **Pemisahan Auto-Scroll Fokus vs Touch Drag:** Auto-scroll untuk mengikuti fokus D-Pad hanya berjalan saat indeks fokus berubah, sehingga geser jari bebas (`PointerInput::Action::Kind::Drag`) tidak tertarik balik ke item fokus.
+- **Helper Bahasa:** Gunakan `dspec::is_id()`, `dspec::tr(en, id)`, dan kamus `dspec::t()` di `src/gt4r/app/dspec_ui.cpp`.
 
-### F. Aturan Visual & Safe-Zone Android
-1. **Touch Safe-Zone:** Selalu hitung `dspec::compute_safe_zone(app, ui)` agar header, banner miring, kartu, filmstrip, dan footer tidak pernah tertutup tombol sentuh Android (`L1`, `SEL`, `D-Pad`, `R1`, `START`, `△□○✕`).
-2. **Tipografi & Simbol:** Gunakan `dspec::font_*` (Barlow HiDPI). Jangan pakai karakter Unicode seperti `•` yang tidak tersedia di Barlow; gambar lingkaran geometris (`ui.fill_circle`) untuk separator.
-3. **Sudut Melengkung (Rounded Cards):** Gunakan SDF 9-slice `draw_aa_fill` / `draw_aa_frame`. Hindari menempelkan `ui.fill(...)` persegi tajam tepat di sudut kartu karena akan menonjol keluar dari radius sudut.
+### F. Jebakan Kritis Layar Full-Widescreen (`follows_aspect() == true`)
+- **Tombol `< Kembali` tidak otomatis aktif:** Di `src/gt4r/app/app.cpp`, `App::update()` hanya mengubah klik pada `back_button_` menjadi `PadButton::Triangle` ketika `!top->follows_aspect()`.
+- **Solusi wajib di setiap layar full-widescreen baru:** Simpan rect tombol `< Kembali`, panggil `ui.touch_first(back_rect)`, dan tangani langsung `PointerInput::Action::Kind::Click` pada `back_rect` serta `Action::Kind::Back` di `update()` layar tersebut (seperti pola di `SettingsScreen` dan `QuickRaceScreen`).
+
+### G. Bahaya VRAM & OOM Android pada `CarPreview3D::draw_grid()` (`beb768b`)
+- **Masalah lama:** Di `CarPickerScreen::render_maker_cars()`, memanggil `preview_.draw_grid()` untuk 1 panggung + 7 kartu strip bawah membuat **8 `CarFace` sekaligus**, dan masing-masing `CarFace` di `MenuCars::draw()` mengalokasikan `View3D` dengan render target MSAA selebar layar penuh + memuat hingga 8 model 3D showroom sekaligus (bisa >1,5–2 GB RAM/VRAM pada dealer 66 mobil / mod GT3 HD → **5 FPS + Android LMK force close**).
+- **Solusi permanen:**
+  - Strip thumbnail bawah wajib memakai **`CarIcon` 2D ringan** (`picture(label).draw_scaled()`).
+  - Panggung utama merender **hanya 1 mobil 3D** via `preview_.draw()` dengan **`neighbors` kosong di mobile (`gt3r::platform::is_mobile()`)**.
+  - Panggil `preview_.release()` saat keluar dari layar 3D kembali ke grid pabrikan agar VRAM langsung bebas.
+
+### H. Aturan Visual, Anti-AI-Slop & Safe-Zone Android
+1. **Standar Anti-AI-Slop (`AGENTS.md`):** Terapkan *Ruthless Subtraction*, nol duplikasi informasi, 1 aksi primer dominan (*off-white* solid), larang fat colored left borders / neon glow / card-in-card / eyebrow pills / ikon hiasan, warna semantik saja, dan ruang bernapas luas ala Polyphony Digital.
+2. **Touch Safe-Zone:** Selalu hormati `ui.safe()` dan `dspec::compute_safe_zone(app, ui)` agar UI tidak pernah tertutup tombol sentuh Android (`L1`, `SEL`, `D-Pad`, `R1`, `START`, `△□○✕`).
+3. **Sudut Melengkung (Rounded Cards):** Gunakan SDF 9-slice `dspec::draw_aa_fill` / `dspec::draw_aa_frame`. Hindari menempelkan `ui.fill(...)` persegi tajam tepat di sudut kartu.
 4. **`script::Value`:** Tidak memiliki method `as_int()` — gunakan `int(std::lround(v->value.as_float()))`.
 
 ---
 
 ## 4. Verifikasi Build Lokal (Headless Linux)
 
-Sebelum melakukan commit/push, kompilasi objek yang diubah secara lokal tanpa perlu paket X11/Wayland (~30 detik):
+Sebelum melakukan commit/push, kompilasi objek yang diubah secara lokal tanpa perlu paket X11/Wayland/ALSA dengan `-Werror=narrowing`:
 
 ```bash
 cmake -B build-check -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DSDL_UNIX_CONSOLE_BUILD=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_KMSDRM=OFF \
-  -DSDL_ALSA=OFF -DSDL_PULSEAUDIO=OFF -DSDL_PIPEWIRE=OFF -DSDL_VULKAN=OFF
+  -DSDL_UNIX_CONSOLE_BUILD=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF \
+  -DSDL_AUDIO=OFF -DSDL_DBUS=OFF -DSDL_LIBUDEV=OFF \
+  -DCMAKE_CXX_FLAGS="-Werror=narrowing"
 
-ninja -C build-check gt4r_dspec_art \
-  CMakeFiles/gt4r.dir/src/gt4r/app/menu_cars.cpp.o \
-  CMakeFiles/gt4r.dir/src/gt4r/app/dspec_menu_ui.cpp.o \
-  CMakeFiles/gt4r.dir/src/gt4r/app/dspec_menu_ui_v5.cpp.o
+cmake --build build-check --target libgt4r_dspec_art.a \
+  CMakeFiles/gt4r.dir/src/gt4r/app/dspec_ui.cpp.o \
+  CMakeFiles/gt4r.dir/src/gt4r/app/screen_quick_race.cpp.o
 ```
 
 > **Penting sebelum commit:** Proses configure CMake menerapkan `patches/engine/*.patch` ke dalam submodule `engine/gt3r`. Selalu bersihkan direktori build sementara dan reset submodule agar `git status` tetap bersih:
@@ -128,3 +145,4 @@ ninja -C build-check gt4r_dspec_art \
 > rm -rf build-check
 > git -C engine/gt3r checkout -- . && git -C engine/gt3r clean -fd
 > ```
+> Untuk commit khusus dokumentasi saja (tanpa mengubah kode/aset APK), tambahkan `[skip ci]` di pesan commit agar GitHub Actions tidak mengulang build APK identik.

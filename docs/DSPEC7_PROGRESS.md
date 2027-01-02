@@ -38,7 +38,24 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 | 13 | `LobbyRoot` | Online Battle Home — 5-Item Left Glass Hub | **Implementasi Awal** | `34e0694` — Antrean audit & polish preview |
 | 14 | `HomeRoot` | GT Mode Home / Garage — Minimalist Left Sidebar | **Implementasi Awal** | `34e0694` — Antrean audit & polish preview |
 
-**Ringkasan Cakupan Menu:** **11 / 14 halaman selesai & terverifikasi di HP Android** (Bab A **9/9 = 100%**, Bab B **2/5**).
+**Ringkasan Cakupan Menu In-Game:** **11 / 14 halaman selesai & terverifikasi di HP Android** (Bab A **9/9 = 100%**, Bab B **2/5**).
+
+### Layar Aplikasi (`src/gt4r/app/screen_*.cpp` & `car_picker.cpp`)
+
+| # | Layar / File | Konsep Desain | Status | Verifikasi di HP | Catatan |
+|---|---|---|---|---|---|
+| 1 | `HubScreen` (`screen_hub.cpp`) | Opsi B — GT7 Editorial Left-Rail *(Museum Minimalism)* | **Selesai** | ✅ Terverifikasi | `a3c8896` — 70% sinema Cadillac V-Series.R + 30% lembar kaca frosted + popover `ALAT & UTILITAS` |
+| 2 | `SettingsScreen` (`screen_settings.cpp`, `settings_help.cpp`) | Opsi 2 — GT7 Dark Glass Split-Deck | **Selesai** | ✅ Terverifikasi | `f4180f5` → `a512729` — True frosted glass, 110 entri `INSPEKTOR KONTEKS` EN/ID, 4 kartu profil live 2×2 |
+| 3 | `QuickRaceScreen` (`screen_quick_race.cpp`) | Opsi C — Polyphony Race Briefing | **Selesai** | ✅ Terverifikasi | `05395ff` → `beb768b` — 38% hero sirkuit + 62% *true frosted glass*, 100% EN/ID, `< Kembali` & logo `GTD APEX` tajam |
+| 4 | `CarPickerScreen` (`car_picker.cpp`) | Performa & VRAM Fix *(Visual masih 16:9 klasik)* | **Fix Performa** | ✅ Terverifikasi | `beb768b` — Fix 5 FPS & Android OOM (strip 7 mobil 2D + 1 mobil 3D + `release()`); antre rombak UI 22:9 |
+| 5 | `SavesScreen` (`screen_saves.cpp`, `screen_earlier_saves.cpp`) | Belum dirombak *(Prioritas Tinggi)* | **Belum** | — | Masih `PageRows` / `NativePage` klasik, English-only |
+| 6 | `ControlsScreen` (`screen_controls.cpp`, `screen_touch_editor.cpp`) | Belum dirombak *(Prioritas Tinggi)* | **Belum** | — | Mapping gamepad & touch layout masih klasik |
+| 7 | `EventCreatorScreen` (`screen_event_creator.cpp`) | Belum dirombak *(Prioritas Tinggi)* | **Belum** | — | Pembuat event kustom masih klasik |
+| 8 | `DatabaseScreen` / `SaveEditorScreen` / `SuspendedScreen` | Belum dirombak *(Prioritas Menengah)* | **Belum** | — | Database mobil, Editor Save, & Lanjut Balap masih klasik |
+| 9 | Developer / Online / Model Viewer / Asset Browser | Belum dirombak *(Prioritas Rendah)* | **Belum** | — | Utilitas lanjutan (`developer_`, `screen_online*`, `screen_model_viewer`, `screen_browser`, `screen_wheel_choice`) |
+
+- **Panduan Brand & Arsip Logo (`GTD APEX` & `GTD CORSA`):** [`docs/brand/BRAND_GUIDE.md`](brand/BRAND_GUIDE.md)
+- **Aturan Workspace & Standar Anti-AI-Slop:** [`AGENTS.md`](../AGENTS.md)
 
 ---
 
