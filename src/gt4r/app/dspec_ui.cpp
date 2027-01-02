@@ -881,6 +881,18 @@ float draw_settings_badge(SDL_Renderer* r, float x, float y, float h) {
     return w;
 }
 
+float draw_settings_badge_right(SDL_Renderer* r, float right_x, float y, float h) {
+    if (!r || h <= 0.0f) return 0.0f;
+    SDL_Texture* tex = g_tex.get_settings_badge(r);
+    if (!tex || g_tex.settings_badge_w <= 0 || g_tex.settings_badge_h <= 0) return 0.0f;
+    const float w = h * (float(g_tex.settings_badge_w) / float(g_tex.settings_badge_h));
+    const SDL_FRect dst{right_x - w, y, w, h};
+    SDL_SetTextureColorMod(tex, 255, 255, 255);
+    SDL_SetTextureAlphaMod(tex, 255);
+    SDL_RenderTexture(r, tex, nullptr, &dst);
+    return w;
+}
+
 void draw_atlas_icon(SDL_Renderer* r, int col, int row, const SDL_FRect& dst, gt3r::Color tint) {
     if (!r || dst.w <= 0.5f || dst.h <= 0.5f) return;
     SDL_Texture* tex = g_tex.get_atlas(r);

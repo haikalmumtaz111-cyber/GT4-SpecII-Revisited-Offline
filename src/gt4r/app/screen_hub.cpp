@@ -603,10 +603,10 @@ private:
         const float inner_x = rail.x + pad_x;
         const float inner_w = rail.w - pad_x * 2.0f;
 
-        // 1) Crisp 4x SS horizontal GT4 D-SPEC 7 | SPEC II REVISITED badge + quiet 1-line disc metadata
-        const float badge_h = std::clamp(inner_w / 3.72f, 35.0f, 43.0f);
-        const float badge_y = rail.y + 16.0f;
-        dspec::draw_settings_badge(r, inner_x - 2.0f, badge_y, badge_h);
+        // 1) Crisp 4x SS horizontal GTD APEX | SPEC II badge + quiet 1-line disc metadata
+        const float badge_h = std::clamp(inner_w / 4.82f, 29.0f, 39.0f);
+        const float badge_y = rail.y + 17.0f;
+        dspec::draw_settings_badge(r, inner_x - 1.0f, badge_y, badge_h);
 
         const float meta_y = badge_y + badge_h + 10.0f;
         const std::string meta = disc_short_meta(d);

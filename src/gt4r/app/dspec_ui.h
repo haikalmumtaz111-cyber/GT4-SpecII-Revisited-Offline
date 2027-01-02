@@ -103,6 +103,7 @@ void draw_aa_frame(SDL_Renderer* r, float x, float y, float w, float h, float ra
 // Shared embedded HD assets (paddock garage backdrop, horizontal GT4 D-SPEC 7 settings badge, 4x SS icon atlas).
 void draw_paddock_backdrop(SDL_Renderer* r, float w, float h, uint8_t vignette_alpha = 148);
 float draw_settings_badge(SDL_Renderer* r, float x, float y, float h); // returns drawn width
+float draw_settings_badge_right(SDL_Renderer* r, float right_x, float y, float h); // right-aligned, returns drawn width
 void draw_atlas_icon(SDL_Renderer* r, int col, int row, const SDL_FRect& dst, gt3r::Color tint = gt3r::Color{255, 255, 255, 255});
 
 // Draws the embedded GT4 D-Spec 7 icon (square) and the GT7-style dark Le Mans Hypercar hero backdrop.
