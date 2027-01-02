@@ -59,7 +59,18 @@ using menu::LiveWidget;
 using menu::Runtime;
 
 std::string to_upper_v5(std::string s) {
-    for (char& ch : s) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        const unsigned char b = static_cast<unsigned char>(s[i]);
+        if (b < 0x80) {
+            s[i] = char(std::toupper(b));
+        } else if (b == 0xC3 && i + 1 < s.size()) {
+            const unsigned char b2 = static_cast<unsigned char>(s[i + 1]);
+            if (b2 >= 0xA0 && b2 <= 0xBE && b2 != 0xB7) {
+                s[i + 1] = char(b2 - 0x20);
+            }
+            ++i;
+        }
+    }
     return s;
 }
 
@@ -1642,42 +1653,204 @@ std::vector<PopupOptionRow> collect_popup_rows(Runtime& rt, LiveWidget& page) {
 }
 
 // ============================================================================
-// Tire badge color & short label for Pre-Race Starting Grid (Opsi B: F1 Grid)
+// Pre-Race Starting Grid (QuickGrid — Opsi B: F1 Broadcast Grid) helpers
 // ============================================================================
-Color tire_badge_color(const std::string& tire) {
-    const std::string t = to_upper_v5(tire);
-    if (t.find("RS") != std::string::npos || t == "S" || t.find("R4") != std::string::npos || t.find("R5") != std::string::npos)
-        return Color{226, 48, 56, 255}; // Soft Red
-    if (t.find("RM") != std::string::npos || t == "M" || t.find("R3") != std::string::npos)
-        return Color{242, 198, 52, 255}; // Medium Gold
-    if (t.find("RH") != std::string::npos || t == "H" || t.find("R1") != std::string::npos || t.find("R2") != std::string::npos)
-        return Color{238, 242, 248, 255}; // Hard White
-    if (t.find("SS") != std::string::npos || t.find("SM") != std::string::npos || t.find("SH") != std::string::npos)
-        return Color{64, 194, 246, 255}; // Sports Cyan
-    return Color{154, 166, 186, 255};
+struct TireBadgeInfo {
+    std::string code;
+    Color ring;
+};
+
+TireBadgeInfo resolve_tire_badge(const std::string& tire_str, int tire_idx) {
+    const std::string t = to_upper_v5(trim_v5(tire_str));
+    auto has = [&](const char* sub) { return t.find(sub) != std::string::npos; };
+    // Check Super Hard (RSH / R1) & Hard (RH / R2) BEFORE "RS" so "RSH" never matches Soft!
+    if (has("RSH") || has("RH") || t == "H" || has("R1") || has("R2"))
+        return {"H", Color{226, 48, 56, 255}}; // Iconic F1 crimson ring + crisp H (matches preview)
+    if (has("RM") || t == "M" || has("R3"))
+        return {"M", Color{242, 198, 52, 255}}; // Medium Gold
+    if (has("RSS") || has("RS") || t == "S" || has("R4") || has("R5"))
+        return {"S", Color{244, 58, 66, 255}}; // Soft Bright Red
+    if (has("SH") || has("S1"))
+        return {"SH", Color{64, 188, 246, 255}}; // Sports Hard Cyan
+    if (has("SM") || has("S2"))
+        return {"SM", Color{64, 188, 246, 255}}; // Sports Medium Cyan
+    if (has("SS") || has("S3"))
+        return {"SS", Color{64, 188, 246, 255}}; // Sports Soft Cyan
+    if (has("DIRT") || t == "D")
+        return {"D", Color{228, 152, 56, 255}};
+    if (has("SNOW") || t == "W")
+        return {"W", Color{144, 214, 252, 255}};
+    if (has("N1") || has("N2") || has("N3") || t == "N")
+        return {"N", Color{168, 180, 200, 255}};
+
+    // Fallback to QuickWork integer tire index (0-2 normal, 3-5 sports, 6-7 racing hard, 8 med, 9-10 soft, 11 dirt, 12 snow)
+    if (tire_idx >= 0) {
+        if (tire_idx <= 2) return {"N", Color{168, 180, 200, 255}};
+        if (tire_idx == 3) return {"SH", Color{64, 188, 246, 255}};
+        if (tire_idx == 4) return {"SM", Color{64, 188, 246, 255}};
+        if (tire_idx == 5) return {"SS", Color{64, 188, 246, 255}};
+        if (tire_idx <= 7) return {"H", Color{226, 48, 56, 255}};
+        if (tire_idx == 8) return {"M", Color{242, 198, 52, 255}};
+        if (tire_idx <= 10) return {"S", Color{244, 58, 66, 255}};
+        if (tire_idx == 11) return {"D", Color{228, 152, 56, 255}};
+        if (tire_idx == 12) return {"W", Color{144, 214, 252, 255}};
+    }
+    return {t.size() <= 2 && !t.empty() ? t : std::string("H"), Color{226, 48, 56, 255}};
 }
 
-Color car_accent_color(const std::string& car_name, int idx) {
+std::string course_country_code(const std::string& course_label, const std::string& course_name) {
+    const std::string s = to_lower_v5(course_label + " " + course_name);
+    auto has = [&](const char* k) { return s.find(k) != std::string::npos; };
+    if (has("suzuka") || has("tsukuba") || has("fuji") || has("tokyo") || has("r246") || has("motegi") || has("twin ring"))
+        return "JPN";
+    if (has("nurburg") || has("nürburg") || has("nordschleife") || has("hockenheim"))
+        return "GER";
+    if (has("sarthe") || has("lemans") || has("le mans") || has("paris") || has("opera") || has("george") || has("cote") || has("côte") ||
+        has("monaco") || has("chamonix"))
+        return "FRA";
+    if (has("monza") || has("citta") || has("città") || has("amalfi") || has("costa") || has("aria") || has("imola"))
+        return "ITA";
+    if (has("laguna") || has("infineon") || has("seattle") || has("new york") || has("new_york") || has("capitan") || has("canyon") ||
+        has("vegas") || has("yosemite") || has("daytona") || has("indianapolis"))
+        return "USA";
+    if (has("silverstone") || has("brands") || has("london"))
+        return "GBR";
+    if (has("spa"))
+        return "BEL";
+    if (has("swiss") || has("eiger"))
+        return "CHE";
+    if (has("madrid") || has("valencia") || has("barcelona"))
+        return "ESP";
+    if (has("albert") || has("bathurst") || has("melbourne"))
+        return "AUS";
+    return "ALL";
+}
+
+void draw_slanted_quad_v(SDL_Renderer* r, float x0_top, float x1_top, float x0_bot, float x1_bot, float y0, float y1,
+                         Color top_c, Color bot_c) {
+    if (!r) return;
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    const SDL_FColor tc{float(top_c.r) / 255.0f, float(top_c.g) / 255.0f, float(top_c.b) / 255.0f, float(top_c.a) / 255.0f};
+    const SDL_FColor bc{float(bot_c.r) / 255.0f, float(bot_c.g) / 255.0f, float(bot_c.b) / 255.0f, float(bot_c.a) / 255.0f};
+    SDL_Vertex v[4]{};
+    v[0].position = {x0_top, y0}, v[0].color = tc;
+    v[1].position = {x1_top, y0}, v[1].color = tc;
+    v[2].position = {x1_bot, y1}, v[2].color = bc;
+    v[3].position = {x0_bot, y1}, v[3].color = bc;
+    const int idx[6] = {0, 1, 2, 0, 2, 3};
+    SDL_RenderGeometry(r, nullptr, v, 4, idx, 6);
+}
+
+void draw_smooth_tire_ring(SDL_Renderer* r, float cx, float cy, float r_out, float r_in, Color ring_c, Color core_c) {
+    if (!r || r_out <= 1.0f) return;
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    constexpr int N = 32;
+    const SDL_FColor rc{float(ring_c.r) / 255.0f, float(ring_c.g) / 255.0f, float(ring_c.b) / 255.0f, float(ring_c.a) / 255.0f};
+    const SDL_FColor cc{float(core_c.r) / 255.0f, float(core_c.g) / 255.0f, float(core_c.b) / 255.0f, float(core_c.a) / 255.0f};
+
+    // Inner filled circle
+    SDL_Vertex cv[N + 2]{};
+    cv[0].position = {cx, cy}, cv[0].color = cc;
+    for (int i = 0; i <= N; ++i) {
+        const float a = float(i) * (6.2831853f / float(N));
+        cv[i + 1].position = {cx + std::cos(a) * (r_in + 0.35f), cy + std::sin(a) * (r_in + 0.35f)};
+        cv[i + 1].color = cc;
+    }
+    int cidx[N * 3]{};
+    for (int i = 0; i < N; ++i) {
+        cidx[i * 3 + 0] = 0;
+        cidx[i * 3 + 1] = i + 1;
+        cidx[i * 3 + 2] = i + 2;
+    }
+    SDL_RenderGeometry(r, nullptr, cv, N + 2, cidx, N * 3);
+
+    // Smooth outer annulus ring
+    SDL_Vertex rv[(N + 1) * 2]{};
+    for (int i = 0; i <= N; ++i) {
+        const float a = float(i) * (6.2831853f / float(N));
+        const float ca = std::cos(a), sa = std::sin(a);
+        rv[i * 2 + 0].position = {cx + ca * r_in, cy + sa * r_in}, rv[i * 2 + 0].color = rc;
+        rv[i * 2 + 1].position = {cx + ca * r_out, cy + sa * r_out}, rv[i * 2 + 1].color = rc;
+    }
+    int ridx[N * 6]{};
+    for (int i = 0; i < N; ++i) {
+        const int b = i * 2;
+        ridx[i * 6 + 0] = b + 0;
+        ridx[i * 6 + 1] = b + 1;
+        ridx[i * 6 + 2] = b + 3;
+        ridx[i * 6 + 3] = b + 0;
+        ridx[i * 6 + 4] = b + 3;
+        ridx[i * 6 + 5] = b + 2;
+    }
+    SDL_RenderGeometry(r, nullptr, rv, (N + 1) * 2, ridx, N * 6);
+}
+
+// Tiny bottom-right white + crimson F1 broadcast diagonal corner slash on position boxes (01..06)
+void draw_pos_corner_slash(SDL_Renderer* r, const UiRect& box) {
+    if (!r) return;
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    const float rx = box.right() - 0.8f;
+    const float by = box.bottom() - 0.8f;
+    // White diagonal stripe
+    {
+        const SDL_FColor wc{0.96f, 0.97f, 1.0f, 0.95f};
+        SDL_Vertex v[4]{};
+        v[0].position = {rx - 6.8f, by}, v[0].color = wc;
+        v[1].position = {rx, by - 6.8f}, v[1].color = wc;
+        v[2].position = {rx, by - 4.4f}, v[2].color = wc;
+        v[3].position = {rx - 4.4f, by}, v[3].color = wc;
+        const int idx[6] = {0, 1, 2, 0, 2, 3};
+        SDL_RenderGeometry(r, nullptr, v, 4, idx, 6);
+    }
+    // Crimson bottom-right corner triangle
+    {
+        const SDL_FColor rc{0.89f, 0.16f, 0.20f, 0.98f};
+        SDL_Vertex v[3]{};
+        v[0].position = {rx - 4.4f, by}, v[0].color = rc;
+        v[1].position = {rx, by - 4.4f}, v[1].color = rc;
+        v[2].position = {rx, by}, v[2].color = rc;
+        SDL_RenderGeometry(r, nullptr, v, 3, nullptr, 0);
+    }
+}
+
+std::pair<Color, Color> car_livery_bar_colors(const std::string& car_name, int idx, const std::vector<SpecDbPaint>& paints, int paint_idx) {
+    // 1. Prefer iconic motorsport liveries & genuine SpecDb multi-tone paints
     const std::string l = to_lower_v5(car_name);
-    if (l.find("toyota") != std::string::npos || l.find("ferrari") != std::string::npos || l.find("honda") != std::string::npos)
-        return Color{226, 46, 56, 255};
-    if (l.find("nissan") != std::string::npos || l.find("subaru") != std::string::npos || l.find("ford") != std::string::npos ||
-        l.find("peugeot") != std::string::npos)
-        return Color{56, 146, 246, 255};
-    if (l.find("mercedes") != std::string::npos || l.find("amg") != std::string::npos || l.find("audi") != std::string::npos ||
-        l.find("bmw") != std::string::npos)
-        return Color{196, 208, 224, 255};
-    if (l.find("mazda") != std::string::npos || l.find("aston") != std::string::npos || l.find("jaguar") != std::string::npos ||
-        l.find("lotus") != std::string::npos)
-        return Color{46, 198, 132, 255};
-    if (l.find("porsche") != std::string::npos || l.find("ruf") != std::string::npos || l.find("lamborghini") != std::string::npos ||
-        l.find("panoz") != std::string::npos)
-        return Color{242, 188, 52, 255};
+    if (l.find("787b") != std::string::npos) return {Color{26, 178, 78, 255}, Color{242, 118, 32, 255}};
+    if (l.find("bmw") != std::string::npos) return {Color{244, 248, 255, 255}, Color{44, 138, 232, 255}};
+    if (l.find("nissan") != std::string::npos) return {Color{224, 38, 48, 255}, Color{192, 26, 36, 255}};
+    if (l.find("honda") != std::string::npos) return {Color{32, 118, 232, 255}, Color{22, 86, 198, 255}};
+    if (l.find("ford") != std::string::npos) return {Color{24, 62, 152, 255}, Color{18, 44, 118, 255}};
+    if (l.find("peugeot") != std::string::npos) return {Color{240, 244, 252, 255}, Color{46, 124, 224, 255}};
+    if (l.find("mercedes") != std::string::npos || l.find("amg") != std::string::npos)
+        return {Color{222, 230, 242, 255}, Color{156, 168, 186, 255}};
+    if (l.find("panoz") != std::string::npos) return {Color{232, 196, 72, 255}, Color{192, 198, 210, 255}};
+    if (l.find("toyota") != std::string::npos || l.find("ferrari") != std::string::npos)
+        return {Color{228, 42, 52, 255}, Color{244, 246, 252, 255}};
+    if (l.find("audi") != std::string::npos) return {Color{226, 232, 242, 255}, Color{218, 38, 48, 255}};
+    if (l.find("mazda") != std::string::npos) return {Color{42, 194, 112, 255}, Color{236, 122, 38, 255}};
+    if (l.find("subaru") != std::string::npos) return {Color{26, 94, 218, 255}, Color{244, 202, 52, 255}};
+    if (l.find("jaguar") != std::string::npos || l.find("aston") != std::string::npos || l.find("bentley") != std::string::npos)
+        return {Color{28, 148, 86, 255}, Color{20, 112, 64, 255}};
+
+    // 2. Otherwise use real SpecDb paint chip if available
+    if (!paints.empty()) {
+        const auto& ch = paints[static_cast<std::size_t>(std::clamp(paint_idx, 0, int(paints.size()) - 1))].chip;
+        if (ch[0] & 0x1000000u) {
+            const Color c0{u8(ch[0] & 0xFF), u8((ch[0] >> 8) & 0xFF), u8((ch[0] >> 16) & 0xFF), 255};
+            const Color c1 = (ch[1] & 0x1000000u)
+                                 ? Color{u8(ch[1] & 0xFF), u8((ch[1] >> 8) & 0xFF), u8((ch[1] >> 16) & 0xFF), 255}
+                                 : c0;
+            return {c0, c1};
+        }
+    }
+
     static const Color kPal[6] = {
         Color{226, 46, 56, 255},  Color{56, 146, 246, 255}, Color{46, 198, 132, 255},
         Color{242, 188, 52, 255}, Color{196, 208, 224, 255}, Color{240, 128, 54, 255},
     };
-    return kPal[idx % 6];
+    const Color c = kPal[idx % 6];
+    return {c, c};
 }
 
 } // namespace
@@ -3352,61 +3525,171 @@ void DspecMenuUi::render_quick_grid(App& app, Runtime& rt, LiveWidget& page, Ui&
     const float W = ui.width(), H = ui.height();
     const UiRect& S = ui.safe();
     const bool touch = app.touch_ui();
+    const dspec::TouchSafeZone sz = dspec::compute_safe_zone(app, ui);
+    const Tex& icons = load_tex(brand_icons_, dspec_art::kBrandCentralIconsPng, dspec_art::kBrandCentralIconsPng_size);
+    const Tex& badge = load_tex(gt4_dspec_badge_, dspec_art::kGt4DspecBadgePng, dspec_art::kGt4DspecBadgePng_size);
 
-    // Subtle atmospheric framing vignette over the live 3D Suzuka/track camera behind
-    dspec::draw_grad_v(r, 0, 0, W, 64.0f, Color{6, 8, 12, 175}, Color{6, 8, 12, 0});
-    dspec::draw_grad_v(r, 0, H - 86.0f, W, 86.0f, Color{6, 8, 12, 0}, Color{6, 8, 12, 205});
+    // Subtle atmospheric framing vignette over the live 3D track camera behind
+    dspec::draw_grad_v(r, 0, 0, W, 56.0f, Color{6, 8, 12, 148}, Color{6, 8, 12, 0});
+    dspec::draw_grad_v(r, 0, H - 72.0f, W, 72.0f, Color{6, 8, 12, 0}, Color{6, 8, 12, 198});
 
-    // 1. Top-Left F1 Broadcast Banner (100% clear of top-center virtual buttons!)
+    // 1. Top-Left Slanted F1 Broadcast Banner (exact preview geometry, clear of SEL & L1!)
     const menu::QuickWork& qw = menu::quick_work(rt.game());
-    const std::string course_label = rt.game().race.course;
+    const std::string course_label = !qw.course_label.empty() ? qw.course_label : rt.game().race.course;
     const std::string course_name = resolve_course_name(app, rt, page, course_label, nullptr);
+    const float course_len_m = resolve_course_length(app, rt, course_label);
     const int laps = qw.get("Laps") > 0 ? int(qw.get("Laps")) : std::max(1, rt.game().race.laps);
+    const std::string course_cc = course_country_code(course_label, course_name);
 
-    const float ban_x = S.x + (touch ? 12.0f : 18.0f);
-    const float ban_y = 14.0f;
-    const std::string ban_title = "STARTING GRID // " + to_upper_v5(course_name.empty() ? "CIRCUIT" : course_name);
-    const float ban_w = std::min(W * 0.56f, std::max(210.0f, Ui::text_width(ban_title) + 52.0f));
-    draw_aa_fill(r, ban_x, ban_y, ban_w, 22.0f, 3.0f, Color{12, 15, 22, 232});
-    ui.fill(ban_x, ban_y, ban_w, 2.0f, Color{226, 40, 50, 245}); // F1 Broadcast crimson top bar
-    ui.fill(ban_x + 42.0f, ban_y + 4.0f, 0.8f, 14.0f, Color{255, 255, 255, 42});
-    ui.text(ban_x + 8.0f, ban_y + 7.0f, "D-SPEC", Color{234, 52, 62, 250});
-    ui.text(ban_x + 49.0f, ban_y + 7.0f, Ui::clip(ban_title, ban_w - 58.0f), Color{252, 254, 255, 255});
+    {
+        const float ban_y = 6.0f;
+        const float shield_h = 30.0f;
+        const float title_h = 21.0f;
+        const float sub_h = 13.0f;
+        const float slant_s = 10.5f;   // Forward slant of badge shield right seam
+        const float slant_t = 8.0f;    // Forward slant of title bar right edge
+        const float slant_u = 4.5f;    // Forward slant of hanging sub-banner right edge
 
-    // Sub-banner badge (SINGLE RACE • X LAPS)
-    const std::string sub_ban = std::string(dspec::tr("SINGLE RACE", "BALAP TUNGGAL")) + "  |  " + std::to_string(laps) + " LAP" + (laps > 1 ? "S" : "");
-    const float sub_w = Ui::text_width(sub_ban) + 18.0f;
-    draw_aa_fill(r, ban_x, ban_y + 24.0f, sub_w, 15.0f, 2.5f, Color{14, 18, 26, 212});
-    draw_aa_frame(r, ban_x, ban_y + 24.0f, sub_w, 15.0f, 2.5f, false, Color{255, 255, 255, 42});
-    ui.text(ban_x + 9.0f, ban_y + 27.5f, sub_ban, Color{216, 224, 238, 238});
+        const float shield_top_r = 74.0f;
+        const float shield_bot_r = shield_top_r - slant_s; // ~63.5px
+        const float seam_mid_x = shield_top_r - slant_s * (title_h / shield_h); // ~66.6px
 
-    // 2. Center F1 Broadcast Starting Grid Table (reads live Grid1..Grid6 widgets!)
-    const float tbl_w = std::min(W - (touch ? 186.0f : 96.0f), 490.0f);
+        const std::string pre_lbl = "STARTING GRID";
+        const std::string sep_lbl = " // ";
+        const std::string cir_lbl = to_upper_v5(course_name.empty() ? "CIRCUIT" : course_name);
+        const float w_pre = dspec::font_width(gt3r::FontFace::Title, 11.8f, pre_lbl);
+        const float w_sep = dspec::font_width(gt3r::FontFace::Title, 11.8f, sep_lbl);
+        const float max_title_r = touch ? (W * 0.40f - 6.0f) : (W * 0.54f);
+        const float title_tx = shield_top_r + 9.0f;
+        const float avail_cir = std::max(44.0f, max_title_r - title_tx - w_pre - w_sep - 14.0f);
+        const std::string clipped_cir = dspec::font_clip(gt3r::FontFace::Title, 11.8f, cir_lbl, avail_cir);
+        const float w_cir = dspec::font_width(gt3r::FontFace::Title, 11.8f, clipped_cir);
+        const float title_top_r = std::min(max_title_r, title_tx + w_pre + w_sep + w_cir + 18.0f);
+        const float title_bot_r = title_top_r - slant_t;
+
+        // 1a. Hanging Slanted Sub-Banner ([Flag] SINGLE RACE • X LAPS) tucked under title bar & clear of SEL
+        const std::string mode_txt = dspec::tr("SINGLE RACE", "BALAP TUNGGAL");
+        const std::string lap_txt = std::to_string(laps) + " " + (laps > 1 ? dspec::tr("LAPS", "LAP") : "LAP");
+        const float sub_y0 = ban_y + title_h;
+        const float sub_y1 = sub_y0 + sub_h;
+        const float sub_l_top = seam_mid_x + 1.0f;
+        const float sub_l_bot = shield_bot_r - 1.5f;
+        const float flag_w = 13.5f, flag_h = 9.0f;
+        const float sub_content_w = flag_w + 5.5f + dspec::font_width(gt3r::FontFace::Title, 7.6f, mode_txt) +
+                                    10.0f + dspec::font_width(gt3r::FontFace::Title, 7.6f, lap_txt);
+        const float sub_r_top = sub_l_top + sub_content_w + 18.0f;
+        const float sub_r_bot = sub_r_top - slant_u;
+
+        draw_slanted_quad_v(r, sub_l_top, sub_r_top, sub_l_bot, sub_r_bot, sub_y0, sub_y1,
+                            Color{26, 32, 42, 224}, Color{16, 20, 28, 228});
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, 255, 255, 255, 44);
+        SDL_RenderLine(r, sub_l_bot, sub_y1, sub_r_bot, sub_y1);
+        SDL_RenderLine(r, sub_r_top, sub_y0, sub_r_bot, sub_y1);
+
+        float sx = sub_l_top + 6.0f;
+        draw_brand_icon(r, icons.tex, brand_flag_col(course_cc), 1,
+                        SDL_FRect{sx, sub_y0 + (sub_h - flag_h) * 0.5f, flag_w, flag_h}, 250);
+        sx += flag_w + 5.0f;
+        const float sub_ty = sub_y0 + (sub_h - dspec::font_cap(gt3r::FontFace::Title, 7.6f)) * 0.5f;
+        dspec::font_draw(ui, gt3r::FontFace::Title, 7.6f, sx, sub_ty, mode_txt, Color{226, 234, 246, 242});
+        sx += dspec::font_width(gt3r::FontFace::Title, 7.6f, mode_txt) + 5.0f;
+        ui.fill_circle(sx, sub_y0 + sub_h * 0.5f, 1.15f, Color{166, 178, 198, 210});
+        sx += 5.0f;
+        dspec::font_draw(ui, gt3r::FontFace::Title, 7.6f, sx, sub_ty, lap_txt, Color{226, 234, 246, 242});
+
+        // 1b. Right Slanted Title Bar (STARTING GRID // CIRCUIT)
+        draw_slanted_quad_v(r, shield_top_r, title_top_r, seam_mid_x, title_bot_r, ban_y, ban_y + title_h,
+                            Color{22, 27, 36, 242}, Color{11, 14, 20, 246});
+        SDL_SetRenderDrawColor(r, 255, 255, 255, 48);
+        SDL_RenderLine(r, seam_mid_x, ban_y + title_h, title_bot_r, ban_y + title_h);
+        SDL_RenderLine(r, title_top_r, ban_y, title_bot_r, ban_y + title_h);
+
+        const float title_ty = ban_y + 1.5f + (title_h - dspec::font_cap(gt3r::FontFace::Title, 11.8f)) * 0.5f;
+        dspec::font_draw(ui, gt3r::FontFace::Title, 11.8f, title_tx, title_ty, pre_lbl, Color{250, 252, 255, 255});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 11.8f, title_tx + w_pre, title_ty, sep_lbl, Color{138, 150, 170, 226});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 11.8f, title_tx + w_pre + w_sep, title_ty, clipped_cir, Color{250, 252, 255, 255});
+
+        // 1c. Left Dark Slanted Badge Shield (GT4 D-SPEC 7)
+        draw_slanted_quad_v(r, 0.0f, shield_top_r, 0.0f, shield_bot_r, ban_y, ban_y + shield_h,
+                            Color{26, 32, 42, 246}, Color{11, 14, 20, 250});
+        SDL_SetRenderDrawColor(r, 255, 255, 255, 58);
+        SDL_RenderLine(r, 0.0f, ban_y + shield_h, shield_bot_r, ban_y + shield_h);
+        SDL_RenderLine(r, shield_top_r, ban_y, shield_bot_r, ban_y + shield_h);
+
+        if (badge.tex) {
+            constexpr float bw = 50.0f, bh = 25.0f;
+            SDL_SetTextureColorMod(badge.tex, 255, 255, 255);
+            SDL_SetTextureAlphaMod(badge.tex, 255);
+            const SDL_FRect bdst{10.0f, ban_y + 3.2f, bw, bh};
+            SDL_RenderTexture(r, badge.tex, nullptr, &bdst);
+        }
+
+        // 1d. Continuous Signature F1 Crimson Top Accent Stripe spanning shield + title bar!
+        draw_slanted_quad_v(r, 0.0f, title_top_r, 0.0f, title_top_r - 0.8f, ban_y, ban_y + 2.0f,
+                            Color{232, 42, 52, 252}, Color{206, 32, 42, 248});
+    }
+
+    // 2. Center F1 Broadcast Starting Grid Table (100% Real QuickWork + SpecDb HP/KG/Drivetrain/Tire!)
+    const float tbl_max_w = touch ? std::max(340.0f, sz.lower_right - sz.lower_left + 84.0f) : (W - 96.0f);
+    const float tbl_w = std::min(tbl_max_w, 502.0f);
     const float tbl_x = (W - tbl_w) * 0.5f;
-    const float tbl_y = 66.0f;
     const float hdr_h = 18.0f;
-    const float row_h = 22.0f;
+    const float row_h = 24.5f;
+    const float row_gap = 2.5f;
     const int kGridRows = 6;
-    const float tbl_h = hdr_h + float(kGridRows) * row_h + 6.0f;
+    const float tbl_h = hdr_h + float(kGridRows) * row_h + float(kGridRows - 1) * row_gap + 10.0f;
+    const float tbl_y = std::max(56.0f, (H - tbl_h) * 0.5f - 10.0f);
 
-    draw_aa_fill(r, tbl_x, tbl_y, tbl_w, tbl_h, 5.0f, Color{10, 13, 20, 222});
-    draw_aa_frame(r, tbl_x, tbl_y, tbl_w, tbl_h, 5.0f, false, Color{255, 255, 255, 50});
+    // Outer frosted obsidian table frame + soft elevation shadow
+    draw_aa_fill(r, tbl_x + 2.0f, tbl_y + 5.0f, tbl_w, tbl_h, 6.0f, Color{0, 0, 0, 118});
+    draw_aa_fill(r, tbl_x, tbl_y, tbl_w, tbl_h, 5.5f, Color{14, 18, 25, 224});
+    dspec::draw_grad_v(r, tbl_x + 1.0f, tbl_y + 1.0f, tbl_w - 2.0f, hdr_h + 6.0f,
+                       Color{255, 255, 255, 10}, Color{255, 255, 255, 0});
+    draw_aa_frame(r, tbl_x, tbl_y, tbl_w, tbl_h, 5.5f, false, Color{255, 255, 255, 52});
 
-    // Table column headers
-    ui.fill(tbl_x + 1.0f, tbl_y + hdr_h, tbl_w - 2.0f, 0.8f, Color{255, 255, 255, 36});
-    const float c_pos = tbl_x + 10.0f;
-    const float c_car = tbl_x + 42.0f;
-    const float c_hp = tbl_x + tbl_w - 112.0f;
-    const float c_kg = tbl_x + tbl_w - 64.0f;
-    const float c_tire = tbl_x + tbl_w - 22.0f;
-    ui.text(c_pos, tbl_y + 5.5f, "POS.", Color{148, 160, 180, 225});
-    ui.text(c_car, tbl_y + 5.5f, dspec::tr("DRIVER / CAR NAME", "MOBIL / PESERTA"), Color{148, 160, 180, 225});
-    ui.text_right(c_hp, tbl_y + 5.5f, "HP", Color{148, 160, 180, 225});
-    ui.text_right(c_kg, tbl_y + 5.5f, "KG", Color{148, 160, 180, 225});
-    ui.text_center_in(c_tire - 14.0f, 28.0f, tbl_y + 5.5f, dspec::tr("TIRE", "BAN"), Color{148, 160, 180, 225});
+    // Column geometry matching preview proportions
+    const float pad_x = 7.0f;
+    const float pos_w = 27.0f;
+    const float pos_gap = 3.5f;
+    const float cap_x = tbl_x + pad_x + pos_w + pos_gap;
+    const float cap_w = (tbl_x + tbl_w - pad_x) - cap_x;
+    const float tire_col_w = 38.0f;
+    const float kg_col_w = 64.0f;
+    const float hp_col_w = 60.0f;
+    const float col_tire_x = cap_x + cap_w - tire_col_w;
+    const float col_kg_x = col_tire_x - kg_col_w;
+    const float col_hp_x = col_kg_x - hp_col_w;
+
+    // Column headers in crisp HiDPI Barlow
+    const float hdr_ty = tbl_y + (hdr_h - dspec::font_cap(gt3r::FontFace::Title, 8.2f)) * 0.5f + 1.0f;
+    const Color hdr_col{162, 174, 194, 228};
+    dspec::font_center_in(ui, gt3r::FontFace::Title, 8.2f, tbl_x + pad_x, pos_w, hdr_ty, "POS.", hdr_col);
+    dspec::font_draw(ui, gt3r::FontFace::Title, 8.2f, cap_x + 12.0f, hdr_ty,
+                     dspec::tr("DRIVER / CAR NAME", "MOBIL / PESERTA"), hdr_col);
+    dspec::font_center_in(ui, gt3r::FontFace::Title, 8.2f, col_hp_x, hp_col_w, hdr_ty, "HP", hdr_col);
+    dspec::font_center_in(ui, gt3r::FontFace::Title, 8.2f, col_kg_x, kg_col_w, hdr_ty, "KG", hdr_col);
+    dspec::font_center_in(ui, gt3r::FontFace::Title, 8.2f, col_tire_x, tire_col_w, hdr_ty, dspec::tr("TIRE", "BAN"), hdr_col);
+
+    auto parse_first_int = [](const std::string& s) -> int {
+        int val = 0;
+        bool started = false;
+        for (char c : s) {
+            if (c >= '0' && c <= '9') {
+                val = val * 10 + (c - '0');
+                started = true;
+            } else if (c == ',' && started) {
+                continue;
+            } else if (started) {
+                break;
+            }
+        }
+        return started ? val : 0;
+    };
 
     const int player_grid = int(qw.get("playerGridNumber"));
     const int first_row = qw.first_row();
+    db::SpecDb* db = app.db();
 
     for (int i = 0; i < kGridRows; ++i) {
         const auto gr = page.child("Grid" + std::to_string(i + 1));
@@ -3420,102 +3703,272 @@ void DspecMenuUi::render_quick_grid(App& app, Runtime& rt, LiveWidget& page, Ui&
 
         const int grid_abs = first_row + i;
         const bool is_player = (grid_abs == player_grid) || (player_grid < 0 && i == kGridRows - 1);
-        const float ry = tbl_y + hdr_h + 3.0f + float(i) * row_h;
-        const UiRect rbox{tbl_x + 4.0f, ry, tbl_w - 8.0f, row_h - 2.0f};
+        const menu::QuickRow* qr = (grid_abs >= 0 && grid_abs < int(qw.rows.size()))
+                                       ? &qw.rows[static_cast<std::size_t>(grid_abs)]
+                                       : nullptr;
 
-        if (is_player) {
-            draw_aa_fill(r, rbox.x, rbox.y, rbox.w, rbox.h, 3.0f, Color{92, 74, 24, 155});
-            draw_aa_frame(r, rbox.x, rbox.y, rbox.w, rbox.h, 3.0f, false, Color{242, 198, 66, 225});
-        } else if (i % 2 == 1) {
-            ui.fill(rbox.x, rbox.y, rbox.w, rbox.h, Color{255, 255, 255, 9});
+        // Resolve car_code for genuine SpecDb KG / Maker / Drivetrain / Paint lookup!
+        std::string car_code = qr ? qr->car : std::string();
+        if (car_code.empty() && is_player && !qw.player_car.empty()) car_code = qw.player_car;
+        if (car_code.empty() && db) {
+            const std::string low_name = to_lower_v5(car_s);
+            for (const db::CarEntry& ce : db->cars()) {
+                if (to_lower_v5(ce.name) == low_name) {
+                    car_code = ce.label;
+                    break;
+                }
+            }
         }
+        const ParsedCarStats st = parse_car_stats({}, db, car_code);
+        const std::vector<SpecDbPaint> row_paints = collect_specdb_paints(db, car_code);
 
-        // Bold tabular position number box (01..06)
+        // Resolve exact HP & KG integers + formatted broadcast strings ("641 HP", "1,000 KG")
+        int hp_val = parse_first_int(hp_s);
+        if (hp_val <= 0 && qr && qr->power > 0) hp_val = qr->power;
+        if (hp_val <= 0 && st.power_num > 1.0f) hp_val = int(std::lround(st.power_num));
+        const std::string hp_disp = (hp_val > 0) ? (format_commas_v5(hp_val) + " HP") : (hp_s.empty() ? std::string("--") : hp_s);
+
+        int kg_val = parse_first_int(kg_s);
+        if (kg_val <= 0 && qr && qr->weight > 0) kg_val = qr->weight;
+        if (kg_val <= 0 && st.weight_num > 100.0f) kg_val = int(std::lround(st.weight_num));
+        const std::string kg_disp = (kg_val > 0) ? (format_commas_v5(kg_val) + " KG") : "--";
+
+        const float ry = tbl_y + hdr_h + 2.0f + float(i) * (row_h + row_gap);
+        const UiRect pbox{tbl_x + pad_x, ry, pos_w, row_h};
+        const UiRect rbox{cap_x, ry, cap_w, row_h};
+
+        // 2a. Left Position Number Box (01..06) with Signature F1 Bottom-Right Diagonal Slash!
         char pbuf[16];
         const int pnum = !pos_s.empty() ? std::atoi(pos_s.c_str()) : (grid_abs + 1);
         std::snprintf(pbuf, sizeof(pbuf), "%02d", std::max(1, pnum));
-        const UiRect pbox{rbox.x + 2.0f, rbox.y + 2.0f, 22.0f, rbox.h - 4.0f};
-        draw_aa_fill(r, pbox.x, pbox.y, pbox.w, pbox.h, 2.5f, is_player ? Color{242, 198, 66, 245} : Color{28, 34, 46, 220});
-        ui.text_center_in(pbox.x, pbox.w, pbox.y + 4.0f, pbuf, is_player ? Color{12, 14, 18, 255} : Color{246, 248, 255, 250});
-
-        // Vertical manufacturer color strip
-        ui.fill(c_car - 7.0f, rbox.y + 3.0f, 2.8f, rbox.h - 6.0f, is_player ? Color{246, 206, 76, 255} : car_accent_color(car_s, i));
-
-        // Car Name + PLAYER tag
-        const float max_name_w = (c_hp - c_car) - (is_player ? 82.0f : 38.0f);
-        ui.text(c_car, rbox.y + 6.0f, Ui::clip(to_upper_v5(car_s), max_name_w),
-                is_player ? Color{254, 244, 204, 255} : Color{240, 244, 252, 242});
         if (is_player) {
-            const float tag_x = c_hp - 76.0f;
-            draw_aa_fill(r, tag_x, rbox.y + 4.0f, 38.0f, 12.0f, 2.5f, Color{242, 198, 66, 240});
-            ui.text_center_in(tag_x, 38.0f, rbox.y + 6.0f, "PLAYER", Color{12, 14, 18, 255});
+            draw_aa_fill(r, pbox.x, pbox.y, pbox.w, pbox.h, 3.0f, Color{234, 196, 88, 252});
+            dspec::draw_grad_v(r, pbox.x + 1.0f, pbox.y + 1.0f, pbox.w - 2.0f, pbox.h - 2.0f,
+                               Color{248, 220, 128, 120}, Color{176, 134, 38, 140});
+            draw_aa_frame(r, pbox.x, pbox.y, pbox.w, pbox.h, 3.0f, false, Color{252, 228, 136, 240});
+        } else {
+            draw_aa_fill(r, pbox.x, pbox.y, pbox.w, pbox.h, 3.0f, Color{28, 33, 44, 236});
+            dspec::draw_grad_v(r, pbox.x + 1.0f, pbox.y + 1.0f, pbox.w - 2.0f, pbox.h * 0.5f,
+                               Color{255, 255, 255, 10}, Color{255, 255, 255, 0});
+            draw_aa_frame(r, pbox.x, pbox.y, pbox.w, pbox.h, 3.0f, false, Color{255, 255, 255, 44});
+        }
+        draw_pos_corner_slash(r, pbox);
+        dspec::font_center_in(ui, gt3r::FontFace::Title, 11.4f, pbox.x, pbox.w - 1.5f,
+                              pbox.y + (pbox.h - dspec::font_cap(gt3r::FontFace::Title, 11.4f)) * 0.5f,
+                              pbuf, is_player ? Color{14, 16, 20, 255} : Color{244, 248, 255, 252});
+
+        // 2b. Main Row Capsule (Gold Glass for PLAYER, Dark Broadcast Glass for AI)
+        if (is_player) {
+            draw_aa_fill(r, rbox.x, rbox.y, rbox.w, rbox.h, 3.0f, Color{68, 56, 22, 196});
+            dspec::draw_grad_h(r, rbox.x + 1.0f, rbox.y + 1.0f, rbox.w - 2.0f, rbox.h - 2.0f,
+                               Color{146, 116, 36, 92}, Color{48, 38, 16, 48});
+            draw_aa_frame(r, rbox.x, rbox.y, rbox.w, rbox.h, 3.0f, false, Color{234, 196, 82, 238});
+        } else {
+            draw_aa_fill(r, rbox.x, rbox.y, rbox.w, rbox.h, 3.0f, Color{22, 27, 36, 218});
+            dspec::draw_grad_v(r, rbox.x + 1.0f, rbox.y + 1.0f, rbox.w - 2.0f, rbox.h * 0.45f,
+                               Color{255, 255, 255, 8}, Color{255, 255, 255, 0});
+            draw_aa_frame(r, rbox.x, rbox.y, rbox.w, rbox.h, 3.0f, false, Color{255, 255, 255, 36});
         }
 
-        // HP, KG & Circular Tire Compound Badge
-        if (!hp_s.empty()) ui.text_right(c_hp, rbox.y + 6.0f, hp_s, is_player ? Color{252, 228, 138, 255} : Color{226, 232, 244, 236});
-        if (!kg_s.empty()) ui.text_right(c_kg, rbox.y + 6.0f, kg_s, is_player ? Color{252, 228, 138, 255} : Color{198, 208, 224, 225});
-        if (!tire_s.empty()) {
-            const Color tc = tire_badge_color(tire_s);
-            ui.fill_circle(c_tire, rbox.y + rbox.h * 0.5f, 7.2f, Color{14, 18, 24, 245});
-            ui.fill_circle(c_tire, rbox.y + rbox.h * 0.5f, 6.2f, tc);
-            ui.fill_circle(c_tire, rbox.y + rbox.h * 0.5f, 4.8f, Color{14, 18, 24, 245});
-            ui.text_center_in(c_tire - 8.0f, 16.0f, rbox.y + 6.0f, tire_s, tc);
+        // 2c. Vertical Bi-Color Livery / Manufacturer Strip
+        const float bar_x = rbox.x + 5.5f;
+        const float bar_h = rbox.h - 9.0f;
+        const float bar_y = rbox.y + (rbox.h - bar_h) * 0.5f;
+        if (is_player) {
+            dspec::draw_grad_v(r, bar_x, bar_y, 3.0f, bar_h, Color{248, 218, 116, 255}, Color{198, 156, 48, 255});
+        } else {
+            const auto [c_top, c_bot] = car_livery_bar_colors(car_s, i, row_paints, qr ? qr->paint : 0);
+            ui.fill(bar_x, bar_y, 3.0f, bar_h * 0.52f, c_top);
+            ui.fill(bar_x, bar_y + bar_h * 0.52f, 3.0f, bar_h * 0.48f, c_bot);
         }
+
+        // 2d. Car Name + Real SpecDb Maker/Drivetrain Subtitle + PLAYER Gold Badge
+        const float name_x = bar_x + 7.5f;
+        const float tag_w = is_player ? 40.0f : 0.0f;
+        const float tag_pad = is_player ? 8.0f : 0.0f;
+        const float avail_name_zone = std::max(60.0f, (col_hp_x - 6.0f) - name_x - tag_w - tag_pad);
+
+        // Real subtitle from SpecDb (e.g. "Toyota MR" / "Nissan MR") — 100% genuine data, zero fake team numbers
+        std::string sub_spec;
+        if (!st.maker_key.empty()) sub_spec = maker_brand_title(st.maker_key);
+        if (!st.drivetrain.empty() && st.drivetrain != "--") {
+            if (!sub_spec.empty()) sub_spec += "  ";
+            sub_spec += st.drivetrain;
+        }
+        const std::string car_up = to_upper_v5(car_s);
+        const float full_car_w = dspec::font_width(gt3r::FontFace::Title, 10.2f, car_up);
+        const float sub_w = !sub_spec.empty() ? dspec::font_width(gt3r::FontFace::Body, 8.8f, sub_spec) : 0.0f;
+        const bool show_sub = !sub_spec.empty() && (full_car_w + 14.0f + sub_w <= avail_name_zone);
+        const std::string clipped_car = show_sub ? car_up : dspec::font_clip(gt3r::FontFace::Title, 10.2f, car_up, avail_name_zone);
+
+        const float name_ty = rbox.y + (rbox.h - dspec::font_cap(gt3r::FontFace::Title, 10.2f)) * 0.5f;
+        dspec::font_draw(ui, gt3r::FontFace::Title, 10.2f, name_x, name_ty, clipped_car,
+                         is_player ? Color{254, 246, 214, 255} : Color{244, 248, 255, 250});
+        if (show_sub) {
+            const float dot_x = name_x + full_car_w + 6.0f;
+            ui.fill_circle(dot_x, rbox.y + rbox.h * 0.5f, 1.25f,
+                           is_player ? Color{226, 192, 98, 210} : Color{148, 160, 180, 196});
+            const float sub_ty = rbox.y + (rbox.h - dspec::font_cap(gt3r::FontFace::Body, 8.8f)) * 0.5f;
+            dspec::font_draw(ui, gt3r::FontFace::Body, 8.8f, dot_x + 5.5f, sub_ty, sub_spec,
+                             is_player ? Color{224, 194, 104, 230} : Color{166, 178, 198, 218});
+        }
+
+        if (is_player) {
+            const UiRect ptag{col_hp_x - tag_w - 7.0f, rbox.y + (rbox.h - 13.0f) * 0.5f, tag_w, 13.0f};
+            draw_aa_fill(r, ptag.x, ptag.y, ptag.w, ptag.h, 2.5f, Color{234, 196, 86, 248});
+            dspec::draw_grad_v(r, ptag.x + 1.0f, ptag.y + 1.0f, ptag.w - 2.0f, ptag.h - 2.0f,
+                               Color{250, 224, 132, 110}, Color{178, 136, 40, 130});
+            dspec::font_center_in(ui, gt3r::FontFace::Title, 8.2f, ptag.x, ptag.w,
+                                  ptag.y + (ptag.h - dspec::font_cap(gt3r::FontFace::Title, 8.2f)) * 0.5f,
+                                  "PLAYER", Color{16, 18, 22, 255});
+        }
+
+        // 2e. Subtle Vertical Column Dividers (Car | HP | KG | TIRE) matching zoomed preview!
+        const Color div_col = is_player ? Color{234, 196, 86, 88} : Color{255, 255, 255, 32};
+        const float div_y = rbox.y + 4.5f;
+        const float div_h = rbox.h - 9.0f;
+        ui.fill(col_hp_x, div_y, 0.7f, div_h, div_col);
+        ui.fill(col_kg_x, div_y, 0.7f, div_h, div_col);
+        ui.fill(col_tire_x, div_y, 0.7f, div_h, div_col);
+
+        // 2f. Centered HP & KG Values
+        const Color stat_col = is_player ? Color{242, 206, 94, 255} : Color{232, 238, 248, 242};
+        const float stat_ty = rbox.y + (rbox.h - dspec::font_cap(gt3r::FontFace::Title, 9.8f)) * 0.5f;
+        dspec::font_center_in(ui, gt3r::FontFace::Title, 9.8f, col_hp_x + 1.0f, hp_col_w - 2.0f, stat_ty, hp_disp, stat_col);
+        dspec::font_center_in(ui, gt3r::FontFace::Title, 9.8f, col_kg_x + 1.0f, kg_col_w - 2.0f, stat_ty, kg_disp, stat_col);
+
+        // 2g. Smooth Anti-Aliased F1 Tire Compound Ring + Crisp Centered Code!
+        const TireBadgeInfo tb = resolve_tire_badge(tire_s, qr ? qr->tire : -1);
+        const float tcx = col_tire_x + tire_col_w * 0.5f;
+        const float tcy = rbox.y + rbox.h * 0.5f;
+        draw_smooth_tire_ring(r, tcx, tcy, 7.6f, 6.0f, tb.ring, Color{16, 20, 28, 244});
+        const float t_em = (tb.code.size() > 1) ? 7.2f : 8.6f;
+        dspec::font_center_in(ui, gt3r::FontFace::Title, t_em, tcx - 8.0f, 16.0f,
+                              tcy - dspec::font_cap(gt3r::FontFace::Title, t_em) * 0.5f,
+                              tb.code, Color{248, 250, 255, 255});
     }
 
-    // 3. Bottom Telemetry Action Dock (clear between D-Pad & face buttons)
+    // 3. Bottom Floating Frosted-Glass Telemetry Action Dock (clear of D-Pad & △□○✕!)
     const auto btns = collect_quick_buttons(rt, page);
     const LiveWidget* foc = rt.focused();
+    const float dock_h = 28.0f;
+    const float dock_y = H - 18.0f - dock_h - 6.0f;
+    const float safe_l = touch ? sz.lower_left : (S.x + 28.0f);
+    const float safe_r = touch ? sz.lower_right : (S.right() - 28.0f);
+    const float safe_w = std::max(180.0f, safe_r - safe_l);
+
     if (!btns.empty()) {
-        const float safe_w = touch ? (S.w > 700.0f ? (S.w - 248.0f) : (S.w - 182.0f)) : (S.w - 64.0f);
-        const float bgap = 6.0f;
-        std::vector<float> bws(btns.size(), 68.0f);
+        const float bgap = 5.5f;
+        std::vector<float> bws(btns.size(), 64.0f);
         float tot_w = 0.0f;
         for (size_t i = 0; i < btns.size(); ++i) {
-            bws[i] = std::max(btns[i].is_start ? 104.0f : 56.0f, Ui::text_width(btns[i].label) + 18.0f);
+            const float extra = btns[i].is_start ? 28.0f : (btns[i].is_exit ? 24.0f : 18.0f);
+            bws[i] = std::max(btns[i].is_start ? 104.0f : 54.0f,
+                              dspec::font_width(gt3r::FontFace::Title, 9.2f, btns[i].label) + extra);
             tot_w += bws[i];
         }
         tot_w += bgap * float(btns.size() - 1);
-        const float shrink = (tot_w > safe_w) ? (safe_w / tot_w) : 1.0f;
+        const float shrink = (tot_w > safe_w - 12.0f) ? ((safe_w - 12.0f) / tot_w) : 1.0f;
         tot_w *= shrink;
 
-        const float dock_h = 26.0f;
-        const float dock_x = (W - tot_w) * 0.5f - 6.0f;
-        const float dock_y = H - 20.0f - dock_h - 10.0f;
-        draw_aa_fill(r, dock_x, dock_y, tot_w + 12.0f, dock_h, 5.0f, Color{10, 13, 20, 224});
-        draw_aa_frame(r, dock_x, dock_y, tot_w + 12.0f, dock_h, 5.0f, false, Color{255, 255, 255, 48});
+        const float dock_w = tot_w + 12.0f;
+        const float dock_x = safe_l + (safe_w - dock_w) * 0.5f;
+
+        draw_aa_fill(r, dock_x + 1.5f, dock_y + 4.0f, dock_w, dock_h, 6.0f, Color{0, 0, 0, 128});
+        draw_aa_fill(r, dock_x, dock_y, dock_w, dock_h, 5.5f, Color{14, 18, 26, 224});
+        draw_aa_frame(r, dock_x, dock_y, dock_w, dock_h, 5.5f, false, Color{255, 255, 255, 50});
 
         float bx = dock_x + 6.0f;
         for (size_t i = 0; i < btns.size(); ++i) {
             const float bw = bws[i] * shrink;
             const bool is_sel = (foc == btns[i].widget.get());
-            const UiRect br{bx, dock_y + 3.5f, bw, dock_h - 7.0f};
+            const UiRect br{bx, dock_y + 4.0f, bw, dock_h - 8.0f};
             if (btns[i].is_start) {
-                draw_aa_fill(r, br.x, br.y, br.w, br.h, 3.5f, is_sel ? Color{226, 40, 50, 252} : Color{148, 28, 36, 220});
-                draw_aa_frame(r, br.x, br.y, br.w, br.h, 3.5f, is_sel, is_sel ? Color{255, 255, 255, 250} : Color{236, 72, 82, 180});
+                // Deep Crimson Glass CTA matching preview (not flat neon red!)
+                if (is_sel) {
+                    draw_aa_frame(r, br.x - 1.5f, br.y - 1.5f, br.w + 3.0f, br.h + 3.0f, 4.5f, true, Color{236, 46, 56, 95});
+                }
+                draw_aa_fill(r, br.x, br.y, br.w, br.h, 3.5f, is_sel ? Color{156, 24, 34, 245} : Color{94, 18, 26, 218});
+                dspec::draw_grad_v(r, br.x + 1.0f, br.y + 1.0f, br.w - 2.0f, br.h * 0.5f,
+                                   Color{255, 255, 255, u8(is_sel ? 24 : 12)}, Color{255, 255, 255, 0});
+                draw_aa_frame(r, br.x, br.y, br.w, br.h, 3.5f, is_sel,
+                              is_sel ? Color{244, 58, 68, 255} : Color{216, 52, 62, 168});
             } else if (is_sel) {
-                draw_aa_fill(r, br.x, br.y, br.w, br.h, 3.5f, Color{244, 247, 252, 252});
+                draw_aa_fill(r, br.x, br.y, br.w, br.h, 3.5f, Color{240, 244, 252, 248});
             } else {
-                draw_aa_fill(r, br.x, br.y, br.w, br.h, 3.5f, Color{22, 27, 38, 210});
+                draw_aa_fill(r, br.x, br.y, br.w, br.h, 3.5f, Color{28, 34, 46, 216});
                 draw_aa_frame(r, br.x, br.y, br.w, br.h, 3.5f, false, Color{255, 255, 255, 42});
             }
-            const Color tcol = (is_sel && !btns[i].is_start) ? Color{12, 16, 24, 255} : Color{250, 252, 255, 255};
-            ui.text_center_in(br.x, br.w, br.y + 5.5f, Ui::clip(btns[i].label, br.w - 6.0f), tcol);
+
+            const Color tcol = (is_sel && !btns[i].is_start) ? Color{14, 18, 26, 255} : Color{248, 250, 255, 252};
+            const float ty = br.y + (br.h - dspec::font_cap(gt3r::FontFace::Title, 9.2f)) * 0.5f;
+            if (btns[i].is_start || btns[i].is_exit) {
+                const float ico_s = 9.5f;
+                const std::string clip_lbl = dspec::font_clip(gt3r::FontFace::Title, 9.2f, btns[i].label, br.w - ico_s - 12.0f);
+                const float tw = dspec::font_width(gt3r::FontFace::Title, 9.2f, clip_lbl);
+                const float x0 = br.x + (br.w - (tw + 4.5f + ico_s)) * 0.5f;
+                dspec::font_draw(ui, gt3r::FontFace::Title, 9.2f, x0, ty, clip_lbl, tcol);
+                draw_brand_icon(r, icons.tex, btns[i].is_start ? 1 : 2, 2,
+                                SDL_FRect{x0 + tw + 4.5f, br.y + (br.h - ico_s) * 0.5f, ico_s, ico_s}, 245);
+            } else {
+                dspec::font_center_in(ui, gt3r::FontFace::Title, 9.2f, br.x + 2.0f, br.w - 4.0f, ty,
+                                      dspec::font_clip(gt3r::FontFace::Title, 9.2f, btns[i].label, br.w - 6.0f), tcol);
+            }
             quick_btn_hits_.add(br, int(i));
             ui.touch_first(br);
             bx += bw + bgap * shrink;
         }
     }
 
-    // Live tooltip line bottom bar
-    const std::string tip = tooltip_of(rt, page);
-    constexpr float kFootH = 18.0f;
-    ui.fill(0, H - kFootH, W, kFootH, Color{8, 10, 15, 218});
-    ui.fill(0, H - kFootH, W, 0.8f, Color{255, 255, 255, 28});
-    ui.text_center(H - kFootH + 5.0f,
-                   !tip.empty() ? tip : dspec::tr("{Cross} CONFIRM     {Left/Right} CHOOSE ACTION     {Triangle} EXIT",
-                                                  "{Cross} PILIH     {Left/Right} GESER AKSI     {Triangle} KELUAR"),
-                   Color{226, 232, 244, 238});
+    // 4. Clean Translucent Broadcast Footer Hints (PS Icons + Real Track Length on wide/desktop)
+    {
+        constexpr float kFootH = 17.0f;
+        const float foot_y = H - kFootH;
+        const float p_ico = 10.0f;
+        const float py_ico = foot_y + (kFootH - p_ico) * 0.5f;
+        const float py_txt = foot_y + (kFootH - dspec::font_cap(gt3r::FontFace::Title, 8.2f)) * 0.5f;
+
+        const std::string lbl_ok = dspec::tr("SELECT", "PILIH");
+        const std::string lbl_back = dspec::tr("EXIT", "KELUAR");
+        const float w_ok = p_ico + 4.0f + dspec::font_width(gt3r::FontFace::Title, 8.2f, lbl_ok);
+        const float w_back = p_ico + 4.0f + dspec::font_width(gt3r::FontFace::Title, 8.2f, lbl_back);
+
+        std::string len_str;
+        if (course_len_m > 100.0f) {
+            char lbuf[32];
+            std::snprintf(lbuf, sizeof(lbuf), "%.3f KM", double(course_len_m / 1000.0f));
+            len_str = lbuf;
+        }
+
+        if (touch) {
+            const float gap = 12.0f;
+            const float len_w = !len_str.empty() ? (gap + dspec::font_width(gt3r::FontFace::Title, 8.2f, len_str)) : 0.0f;
+            const float tot = w_ok + gap + w_back + len_w;
+            float px = safe_l + (safe_w - tot) * 0.5f;
+            draw_brand_icon(r, icons.tex, 1, 2, SDL_FRect{px, py_ico, p_ico, p_ico}, 245);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 8.2f, px + p_ico + 4.0f, py_txt, lbl_ok, Color{226, 234, 246, 235});
+            px += w_ok + gap;
+            draw_brand_icon(r, icons.tex, 2, 2, SDL_FRect{px, py_ico, p_ico, p_ico}, 245);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 8.2f, px + p_ico + 4.0f, py_txt, lbl_back, Color{226, 234, 246, 235});
+            if (!len_str.empty()) {
+                px += w_back + gap * 0.5f;
+                ui.fill_circle(px, foot_y + kFootH * 0.5f, 1.1f, Color{156, 168, 188, 195});
+                dspec::font_draw(ui, gt3r::FontFace::Title, 8.2f, px + gap * 0.5f, py_txt, len_str, Color{196, 208, 226, 225});
+            }
+        } else {
+            float px = S.x + 16.0f;
+            draw_brand_icon(r, icons.tex, 1, 2, SDL_FRect{px, py_ico, p_ico, p_ico}, 245);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 8.2f, px + p_ico + 4.0f, py_txt, lbl_ok, Color{226, 234, 246, 235});
+            px += w_ok + 14.0f;
+            draw_brand_icon(r, icons.tex, 2, 2, SDL_FRect{px, py_ico, p_ico, p_ico}, 245);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 8.2f, px + p_ico + 4.0f, py_txt, lbl_back, Color{226, 234, 246, 235});
+
+            if (!len_str.empty()) {
+                const std::string meta = len_str + "   " + std::to_string(laps) + " " + (laps > 1 ? dspec::tr("LAPS", "LAP") : "LAP");
+                dspec::font_right(ui, gt3r::FontFace::Title, 8.6f, S.right() - 16.0f, py_txt, meta, Color{216, 226, 242, 232});
+            }
+        }
+    }
 }
 
 // ============================================================================

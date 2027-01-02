@@ -25,7 +25,7 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 | 5 | `MakerRoot` | Dealer / Brand Central — World Map + Circular Flag Rail | **Selesai** | ✅ Terverifikasi | `f1d04a9` — Peta dunia flat dark, atlas bendera 4× SS, `ArcadeProject::MakerData` & `CarData`, corner-bracket focus |
 | 6 | `CarRoot` | Car Showroom — AC EVO Paddock 3D Showroom | **Selesai** | ✅ Terverifikasi | `c6b0aab`, `c00fc47`, `76e8f07`, `7971f8f` — True 3D `y=0` turntable berputar + refleksi lantai 3D real-time, SpecDb dyno/paints asli, badge `GT4 D-SPEC 7`, header kaca transparan |
 | 7 | `SettingPopup` | Driving Options (`OPSI MENGEMUDI`) — Frosted Glass Modal | **Selesai (Menunggu cek HP)** | ⏳ Siap dites (`7971f8f`) | `7971f8f` — Fix input `OptionMenu`/`SliderBar` (Kiri/Kanan/`X`/Tap), label & ikon 4× SS, latar 3D mobil bersih |
-| 8 | `QuickGrid` | Pre-Race Starting Grid — F1 Broadcast Grid | **Implementasi Awal** | 🔄 Antrean audit preview | `34e0694` — Sudah ada base UI v5, siap dicocokkan detailnya dengan preview |
+| 8 | `QuickGrid` | Pre-Race Starting Grid — F1 Broadcast Grid | **Selesai (Menunggu cek HP)** | ⏳ Siap dites | Rombak total F1 Broadcast: banner miring `GT4 D-SPEC 7` + bendera negara sirkuit, tabel HiDPI Barlow + `HP`/`KG` asli `SpecDb`, corner slash `01..06`, cincin ban F1 smooth, dock crimson glass |
 
 ### Bab B — Supporting Menus & Dialog Global
 
