@@ -116,4 +116,9 @@ void CarPreview3D::draw_grid(App& app, std::vector<Card>& cards) {
     cars_->end_frame();
 }
 
+void CarPreview3D::release() {
+    slots_.clear();
+    cars_.reset();
+}
+
 } // namespace gt4r

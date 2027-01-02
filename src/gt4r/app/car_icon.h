@@ -49,6 +49,7 @@ public:
         if (label != label_) load(app, label);
     }
     bool ready(const std::string& label) const { return label == label_ && texture_; }
+    bool is_opaque() const { return opaque_; }
     // Drawn at `height` UI units with its top left at (x, y); the width drawn, 0 when there is none. The disc's own
     // 50 x 30 picture is scaled up for the car picker's preview panel.
     float draw_scaled(App& app, const std::string& label, float x, float y, float height) {
@@ -64,12 +65,14 @@ private:
     std::string label_;
     SDL_Texture* texture_ = nullptr;
     u32 width_ = 0, height_ = 0;
+    bool opaque_ = false;
 
     float width() const { return kHeight * float(width_) / float(height_); }
     void load(App& app, const std::string& label) {
         label_ = label;
         if (texture_) SDL_DestroyTexture(texture_);
         texture_ = nullptr;
+        opaque_ = false;
         if (label.empty()) return;
         auto decode = [&app](const std::string& path) -> std::optional<gt3r::Tex1::Image> {
             try {
@@ -88,6 +91,15 @@ private:
         std::optional<gt3r::Tex1::Image> img = decode(path);
         if (!img) img = mod_car_picture(app, path, decode); // a mod car's: its thumbnail, else its body car's icon
         if (!img || !img->width || !img->height) return;
+        // Detect opaque full-frame mod thumbnails (all 4 corner pixels opaque) vs transparent GT4 cutouts
+        if (img->rgba.size() >= size_t(img->width) * size_t(img->height) * 4) {
+            const auto corner_a = [&](u32 cx, u32 cy) -> u8 {
+                return img->rgba[(size_t(cy) * size_t(img->width) + size_t(cx)) * 4 + 3];
+            };
+            const u32 mx = img->width > 1 ? img->width - 1 : 0;
+            const u32 my = img->height > 1 ? img->height - 1 : 0;
+            opaque_ = corner_a(0, 0) >= 230 && corner_a(mx, 0) >= 230 && corner_a(0, my) >= 230 && corner_a(mx, my) >= 230;
+        }
         texture_ = SDL_CreateTexture(app.renderer(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, int(img->width), int(img->height));
         if (!texture_) return;
         SDL_UpdateTexture(texture_, nullptr, img->rgba.data(), int(img->width) * 4);

@@ -47,6 +47,8 @@ public:
     // Draws every card's model in one frame (slots are kept by position between calls). Each card's
     // `modeled` says whether its model was drawn.
     void draw_grid(App& app, std::vector<Card>& cards);
+    // Frees cached 3D car models and GPU render targets immediately (important on mobile when leaving 3D views).
+    void release();
 
 private:
     struct Slot {

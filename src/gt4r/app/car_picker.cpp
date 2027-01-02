@@ -806,6 +806,7 @@ private:
         }
         if (id == 0) {
             mode_ = Mode::Grid;
+            preview_.release();
             return;
         }
         if (id == 1) {
@@ -856,7 +857,7 @@ private:
         for (const gt3r::PointerInput::Action& a : pointer_.take()) {
             using Kind = gt3r::PointerInput::Action::Kind;
             if (a.kind == Kind::Back) {
-                if (mode_ == Mode::MakerCars) mode_ = Mode::Grid;
+                if (mode_ == Mode::MakerCars) mode_ = Mode::Grid, preview_.release();
                 else app.pop();
                 return;
             }
@@ -915,7 +916,7 @@ private:
             }
         }
         if (m.pressed(PadButton::Triangle)) {
-            if (mode_ == Mode::MakerCars) mode_ = Mode::Grid;
+            if (mode_ == Mode::MakerCars) mode_ = Mode::Grid, preview_.release();
             else return app.pop();
             return;
         }
@@ -1105,8 +1106,8 @@ private:
         const float weight = stats.weight_kg > 0 ? stats.weight_kg : float(car->weight_kg);
         stat("Weight", weight > 0 ? std::to_string(int(std::lround(weight))) + " kg" : "-");
         draw_bars(ui, car, stats, sx + 8, y + 2, sw - 16);
-        // Thumbnail strip: every thumb is the car's real 3D model rendered at strip size
-        // (draw_grid), with a clean name plate under it while it loads or if it cannot.
+        // Thumbnail strip: lightweight 2D CarIcon thumbnails (zero extra 3D framebuffers or VRAM spikes
+        // when browsing 60+ cars or HD mod cars on mobile) while the center stage renders the real 3D car.
         const int strip_n = 7;
         const float strip_y = 270, thumb_w = (552 - 24) / strip_n, thumb_h = 52;
         for (int i = 0; i < 2; ++i) { // strip < / > buttons (touch: page through the cars)
@@ -1120,7 +1121,6 @@ private:
             ui.touch_first({bx, strip_y, 24, thumb_h + 14});
         }
         const int first = std::clamp(gt3_index_ - strip_n / 2, 0, std::max(0, int(list_.size()) - strip_n));
-        std::vector<CarPreview3D::Card> cards;
         for (int i = 0; i < strip_n; ++i) {
             const int idx = first + i;
             const float x = 44 + i * (thumb_w + 4);
@@ -1129,17 +1129,46 @@ private:
             if (sel) ui.frame_round(x, strip_y, thumb_w, thumb_h + 14, 4, 1.5f, colors::kAccent);
             if (idx < int(list_.size())) {
                 hits_.add({x, strip_y, thumb_w, thumb_h + 14}, 2, idx);
-                cards.push_back({list_[size_t(idx)]->label, idx == gt3_index_ ? gt3_paint_ : 0,
-                                 {x + 2, strip_y + 2, thumb_w - 4, thumb_h - 4}, false});
+                const std::string& cl = list_[size_t(idx)]->label;
+                CarIcon& ic = picture(cl);
+                const float max_w = thumb_w - 8.0f;
+                const float max_h = thumb_h - 6.0f;
+                const float base_w = ic.width(app, cl);
+                if (base_w > 0.5f) {
+                    const float aspect = base_w / CarIcon::kHeight;
+                    const float draw_h = std::min(max_h, max_w / std::max(0.1f, aspect));
+                    const float draw_w = draw_h * aspect;
+                    const float ix = x + (thumb_w - draw_w) * 0.5f;
+                    const float iy = strip_y + 2.0f + (thumb_h - 2.0f - draw_h) * 0.5f;
+                    ic.draw_scaled(app, cl, ix, iy, draw_h);
+                }
                 ui.text_center_in(x, thumb_w, strip_y + thumb_h + 2,
                                   Ui::clip(list_[size_t(idx)]->name, thumb_w - 4),
                                   sel ? colors::kAccent : colors::kDim);
             }
         }
-        cards.insert(cards.begin(), {car->label, gt3_paint_, stage, false});
-        preview_.draw_grid(app, cards);
-        if (!cards.front().modeled)
-            ui.text_center_in(stage.x, stage.w, stage.y + stage.h / 2, "Loading car...", colors::kDim);
+        // Single 3D showroom car on center stage (1 View3D instead of 8 full-screen MSAA targets!).
+        // On mobile skip neighbor 3D preloads so rapid scrolling through large makers or HD mod cars never OOMs.
+        std::vector<std::pair<std::string, int>> stage_neighbors;
+        if (!gt3r::platform::is_mobile()) {
+            for (int d : {-1, 1}) {
+                const int ni = gt3_index_ + d;
+                if (ni >= 0 && ni < int(list_.size())) stage_neighbors.push_back({list_[size_t(ni)]->label, 0});
+            }
+        }
+        const bool modeled = preview_.draw(app, car->label, gt3_paint_, stage, stage_neighbors);
+        if (!modeled) {
+            CarIcon& ic = picture(car->label);
+            const float base_w = ic.width(app, car->label);
+            if (base_w > 0.5f) {
+                const float aspect = base_w / CarIcon::kHeight;
+                const float max_w = stage.w * 0.68f, max_h = stage.h * 0.56f;
+                const float dh = std::min(max_h, max_w / std::max(0.1f, aspect));
+                const float dw = dh * aspect;
+                ic.draw_scaled(app, car->label, stage.x + (stage.w - dw) * 0.5f, stage.y + (stage.h - dh) * 0.44f, dh);
+            }
+            ui.text_center_in(stage.x, stage.w, stage.y + stage.h - 22.0f, "Loading 3D model...", colors::kDim);
+        }
         ui.footer("{Left/Right}: car  {Up/Down}: paint  drag strip/paint or tap </>: scroll  {Cross}: choose  {Triangle}: makers");
         audit_step(app, ui);
     }
@@ -1194,7 +1223,7 @@ private:
         float y = top_ + 8;
         const int paint = car_ ? std::max(rows_.selected, 0) : shown->label == o_.now.label ? o_.now.paint : recent_paint(shown->label);
         std::vector<std::pair<std::string, int>> neighbors;
-        if (!car_)
+        if (!car_ && !gt3r::platform::is_mobile())
             for (int d : {-2, -1, 1, 2})
                 if (const CarCatalog::Car* n = car_at(rows_.selected + d))
                     neighbors.push_back({n->label, n->label == o_.now.label ? o_.now.paint : 0});
@@ -1261,7 +1290,8 @@ private:
     CarIcon& picture(const std::string& label) {
         auto it = pictures_.find(label);
         if (it == pictures_.end()) {
-            if (pictures_.size() >= 64) pictures_.clear();
+            const size_t cap = gt3r::platform::is_mobile() ? 32 : 64;
+            if (pictures_.size() >= cap) pictures_.clear();
             it = pictures_.emplace(label, std::make_unique<CarIcon>()).first;
         }
         return *it->second;
