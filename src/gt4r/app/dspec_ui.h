@@ -108,6 +108,7 @@ void draw_atlas_icon(SDL_Renderer* r, int col, int row, const SDL_FRect& dst, gt
 // Draws the embedded GT4 D-Spec 7 icon (square) and the GT7-style dark Le Mans Hypercar hero backdrop.
 void draw_icon(App& app, float x, float y, float size);
 void draw_backdrop(App& app, gt3r::Ui& ui, bool hero_mode);
+void draw_editorial_hero_backdrop(SDL_Renderer* r, float w, float h, float rail_right_x);
 
 // Draws a frosted GT7 Dark Glass card and capsule pill button.
 void draw_card(gt3r::Ui& ui, const gt3r::UiRect& r, bool focused = false, gt3r::Color accent = pal::kBlue, float radius = 6.0f);

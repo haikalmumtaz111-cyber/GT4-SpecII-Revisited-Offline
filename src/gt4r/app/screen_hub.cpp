@@ -347,7 +347,7 @@ private:
         items_.push_back({"Back", "", "Back to the home screen.", 24});
     }
 
-    // ---- GT4 D-Spec 7: Minimalist GT7 Showcase & Dock Hub ----
+    // ---- GT4 D-Spec 7: GT7 Editorial Left-Rail (Museum Minimalism) ----
     static constexpr int kMoreToggleId = -100;
 
     static bool is_primary_action(int action) {
@@ -355,6 +355,45 @@ private:
     }
     static bool is_dock_action(int action) {
         return action == 21 || action == 20 || action == 8 || action == 9 || action == 30;
+    }
+    static std::string disc_short_meta(const DiscInfo& d) {
+        std::string head = !d.key.empty() ? d.key : d.serial;
+        std::string tail;
+        if (d.specii) {
+            const std::size_t pos = d.description.find("Spec II");
+            if (pos != std::string::npos) {
+                std::size_t end = d.description.find(" with ", pos);
+                if (end == std::string::npos) end = d.description.size();
+                tail = d.description.substr(pos, end - pos);
+            } else {
+                tail = "Spec II";
+            }
+        } else if (d.game == Game::Prologue) {
+            tail = "GT4 Prologue";
+        } else if (!d.version.empty()) {
+            tail = "v" + d.version;
+        }
+        if (head.empty()) return tail;
+        if (tail.empty()) return head;
+        return head + "  •  " + tail;
+    }
+    static std::string primary_subtitle(const Item& it, App& app) {
+        switch (it.action) {
+        case 7:
+            return app.disc()->info().game == Game::Prologue
+                       ? dspec::tr("Title, Arcade & Driving School", "Layar judul, Arcade & Sekolah Mengemudi")
+                       : dspec::tr("Arcade & Gran Turismo Mode", "Arcade & Gran Turismo Mode");
+        case 32:
+            return !it.note.empty() ? it.note : std::string(dspec::tr("Continue suspended race", "Lanjutkan balapan tersimpan"));
+        case 26:
+            return dspec::tr("Instant & custom races", "Balap instan & kustom");
+        case 33:
+            return app.left_game_at() == "gtmode"
+                       ? dspec::tr("Back to GT Mode map", "Kembali ke peta GT Mode")
+                       : dspec::tr("Back to title screen", "Kembali ke layar judul");
+        default:
+            return dspec::t(it.note);
+        }
     }
     static std::string action_tagline(const Item& it) {
         if (!it.note.empty()) {
@@ -397,12 +436,20 @@ private:
         default: return it.help;
         }
     }
+    static int active_mod_count(App& app) {
+        if (!app.vfs()) return 0;
+        int n = 0;
+        for (const auto& m : app.vfs()->mods())
+            if (m.active()) ++n;
+        return n;
+    }
 
     void partition_gt7_items(std::vector<int>& primary, std::vector<int>& dock, std::vector<int>& drawer) const {
         primary.clear();
         dock.clear();
         drawer.clear();
-        // Keep dock in a deliberate everyday order: Mods, Settings, Controls, Save Data, Create Event
+        // Column-major 2x3 utility order:
+        // Left col: Mods, Settings, Controls | Right col: Saved games, Event creator, More...
         const int dock_order[] = {21, 20, 8, 9, 30};
         for (int i = 0; i < int(items_.size()); ++i) {
             if (is_primary_action(items_[size_t(i)].action)) primary.push_back(i);
@@ -439,10 +486,12 @@ private:
                         else sel_ = kMoreToggleId;
                         return;
                     }
-                    sel_ = kMoreToggleId;
+                    if (!more_open_) sel_ = kMoreToggleId;
                     continue;
                 }
                 if (h->id >= 0 && h->id < int(items_.size())) {
+                    const bool in_drawer = std::find(drawer.begin(), drawer.end(), h->id) != drawer.end();
+                    if (more_open_ && !in_drawer && a.kind == gt3r::PointerInput::Action::Kind::Hover) continue;
                     sel_ = h->id;
                     if (a.kind == gt3r::PointerInput::Action::Kind::Click) {
                         more_open_ = false;
@@ -452,7 +501,7 @@ private:
                 }
             } else if (more_open_ && a.kind == gt3r::PointerInput::Action::Kind::Click && !drawer_rect_.contains(a.x, a.y)) {
                 more_open_ = false;
-                if (!primary.empty()) sel_ = primary[0];
+                sel_ = kMoreToggleId;
                 return;
             }
         }
@@ -463,13 +512,11 @@ private:
                 sel_ = kMoreToggleId;
                 return;
             }
-            const int cols = 3;
             const auto dit = std::find(drawer.begin(), drawer.end(), sel_);
             int di = dit != drawer.end() ? int(dit - drawer.begin()) : 0;
-            const int dh = m.horizontal(), dv = m.vertical();
-            if (!drawer.empty() && (dh != 0 || dv != 0)) {
-                if (dh != 0) di = std::clamp(di + dh, 0, int(drawer.size()) - 1);
-                if (dv != 0) di = std::clamp(di + dv * cols, 0, int(drawer.size()) - 1);
+            const int dv = m.vertical();
+            if (!drawer.empty() && dv != 0) {
+                di = std::clamp(di + dv, 0, int(drawer.size()) - 1);
                 sel_ = drawer[size_t(di)];
             }
             if (m.pressed(PadButton::Cross) && sel_ >= 0 && sel_ < int(items_.size())) {
@@ -483,14 +530,32 @@ private:
         if (dh != 0 || dv != 0) {
             const auto pit = std::find(primary.begin(), primary.end(), sel_);
             const auto dit = std::find(dock.begin(), dock.end(), sel_);
+            const int dn = int(dock.size());
+            const int rows_u = std::max(1, (dn + 1) / 2);
             if (pit != primary.end()) {
                 const int pi = int(pit - primary.begin());
-                if (dh != 0 && !primary.empty()) sel_ = primary[size_t(std::clamp(pi + dh, 0, int(primary.size()) - 1))];
-                else if (dv > 0 && !dock.empty()) sel_ = dock[size_t(std::clamp(pi, 0, int(dock.size()) - 1))];
+                if (dv > 0) {
+                    if (pi + 1 < int(primary.size())) sel_ = primary[size_t(pi + 1)];
+                    else if (!dock.empty()) sel_ = dock[0];
+                } else if (dv < 0 && pi > 0) {
+                    sel_ = primary[size_t(pi - 1)];
+                }
             } else if (dit != dock.end()) {
                 const int di = int(dit - dock.begin());
-                if (dh != 0 && !dock.empty()) sel_ = dock[size_t(std::clamp(di + dh, 0, int(dock.size()) - 1))];
-                else if (dv < 0 && !primary.empty()) sel_ = primary[size_t(std::clamp(di, 0, int(primary.size()) - 1))];
+                const int col = di / rows_u;
+                const int row = di % rows_u;
+                if (dh != 0) {
+                    const int ncol = std::clamp(col + dh, 0, 1);
+                    const int cand = ncol * rows_u + row;
+                    if (cand >= 0 && cand < dn) sel_ = dock[size_t(cand)];
+                    else if (ncol == 1 && dn > rows_u) sel_ = dock[size_t(dn - 1)];
+                } else if (dv < 0) {
+                    if (row > 0) sel_ = dock[size_t(di - 1)];
+                    else if (!primary.empty()) sel_ = primary.back();
+                } else if (dv > 0) {
+                    const int cand = col * rows_u + row + 1;
+                    if (row + 1 < rows_u && cand < dn) sel_ = dock[size_t(cand)];
+                }
             } else if (!primary.empty()) {
                 sel_ = primary[0];
             }
@@ -508,156 +573,255 @@ private:
     void render_gt7_hub(App& app, Ui& ui) {
         hub_hits_.clear();
         drawer_rect_ = {};
-        dspec::draw_backdrop(app, ui, true);
 
+        SDL_Renderer* r = ui.renderer();
         const DiscInfo& d = app.disc()->info();
         const gt3r::UiRect& S = ui.safe();
-        const dspec::TouchSafeZone sz = dspec::compute_safe_zone(app, ui);
-        dspec::draw_top_bar(app, ui, dspec::tr("HUB", "BERANDA"), d.description, false);
+        const float W = ui.width(), H = ui.height();
 
-        // Restrained upper-left brand mark in crisp BarlowCondensed-SemiBold — upper 60% stays open for the Le Mans Hypercar!
-        const float lx = std::max(S.x + 22.0f, sz.upper_left);
-        dspec::font_draw(ui, gt3r::FontFace::Title, 26.0f, lx, 31.0f, "GT4 D-SPEC 7", dspec::pal::kText, true);
-        dspec::font_draw(ui, gt3r::FontFace::Body, 11.5f, lx, 54.0f,
-                         dspec::font_clip(gt3r::FontFace::Body, 11.5f, disc_line(d), std::max(140.0f, S.w * 0.45f)),
-                         gt3r::Color{182, 192, 208, 224}, true);
+        // Editorial left frosted glass sheet geometry (respects Android cutout via ui.safe())
+        const float margin_y = 13.0f;
+        const float rail_x = S.x + 14.0f;
+        const float rail_y = margin_y;
+        const float rail_w = std::clamp(S.w * 0.305f, 184.0f, 224.0f);
+        const float rail_h = H - margin_y * 2.0f;
+        const gt3r::UiRect rail{rail_x, rail_y, rail_w, rail_h};
 
-        // Subtle monochrome EN / ID switch pill (top-right)
-        const std::string lang_lbl = dspec::is_id() ? "ID" : "EN";
-        const float lw = Ui::text_width(lang_lbl) + 24.0f;
-        const float rx = std::min(S.right() - 22.0f, sz.upper_right);
-        lang_pill_ = {rx - lw, 33.0f, lw, 18.0f};
-        float mx = 0, my = 0;
-        const bool lhov = app.mouse_at(mx, my) && lang_pill_.contains(mx, my);
-        dspec::draw_pill(ui, lang_pill_, lang_lbl, false, lhov, dspec::pal::kBlue);
-        ui.touch_first(lang_pill_);
+        // Full-bleed Cadillac V-Series.R Hypercar hero framed cleanly in the open right 68-72% stage
+        dspec::draw_editorial_hero_backdrop(r, W, H, rail.right());
+
+        float mx = 0.0f, my = 0.0f;
+        const bool has_mouse = app.mouse_at(mx, my);
+
+        // Single floating translucent dark frosted glass sheet (zero nested cards)
+        dspec::draw_aa_fill(r, rail.x, rail.y, rail.w, rail.h, 8.5f, gt3r::Color{14, 18, 26, 154});
+        dspec::draw_grad_v(r, rail.x + 4.0f, rail.y + 1.0f, rail.w - 8.0f, 30.0f,
+                           gt3r::Color{255, 255, 255, 14}, gt3r::Color{255, 255, 255, 0});
+        dspec::draw_aa_frame(r, rail.x, rail.y, rail.w, rail.h, 8.5f, false, gt3r::Color{255, 255, 255, 58});
+
+        const float pad_x = 16.0f;
+        const float inner_x = rail.x + pad_x;
+        const float inner_w = rail.w - pad_x * 2.0f;
+
+        // 1) Crisp 4x SS horizontal GT4 D-SPEC 7 | SPEC II REVISITED badge + quiet 1-line disc metadata
+        const float badge_h = std::clamp(inner_w / 3.72f, 35.0f, 43.0f);
+        const float badge_y = rail.y + 16.0f;
+        dspec::draw_settings_badge(r, inner_x - 2.0f, badge_y, badge_h);
+
+        const float meta_y = badge_y + badge_h + 10.0f;
+        const std::string meta = disc_short_meta(d);
+        dspec::font_draw(ui, gt3r::FontFace::Body, 9.5f, inner_x, meta_y,
+                         dspec::font_clip(gt3r::FontFace::Body, 9.5f, meta, inner_w),
+                         gt3r::Color{168, 178, 194, 214});
+
+        const float div1_y = meta_y + 19.0f;
+        ui.fill(inner_x, div1_y, inner_w, 1.0f, gt3r::Color{255, 255, 255, 34});
 
         std::vector<int> primary, dock, drawer;
         partition_gt7_items(primary, dock, drawer);
 
-        const float avail_w = std::min(S.w - 44.0f, sz.lower_w());
-        const float center_x = app.touch_ui() ? (sz.lower_left + sz.lower_w() * 0.5f) : (S.x + S.w * 0.5f);
+        // 2) Primary vertical typographic list (solid off-white focal pill for selection, open quiet typography for rest)
+        const int pn = int(primary.size());
+        const bool compact_p = pn >= 4;
+        const float p_row_h = compact_p ? 28.5f : 35.0f;
+        const float p_gap = compact_p ? 4.0f : 5.5f;
+        const float p_start_y = div1_y + 10.0f;
 
-        // Centered GT7 Primary Capsule Row (lower-middle, clear of car focal area)
-        const float max_row_w = std::min(avail_w, 560.0f);
-        if (!primary.empty()) {
-            const float gap = 12.0f;
-            const int pn = int(primary.size());
-            const float pw = std::min(164.0f, (max_row_w - gap * float(pn - 1)) / float(pn));
-            const float total_w = pw * float(pn) + gap * float(pn - 1);
-            float px = center_x - total_w * 0.5f;
-            const float py = 214.0f;
-            for (int idx : primary) {
-                const Item& it = items_[size_t(idx)];
-                const bool on = !more_open_ && idx == sel_;
-                const gt3r::UiRect r{px, py, pw, 28.0f};
-                std::string lbl = it.action == 7 ? std::string(dspec::tr("PLAY GT4", "MAIN GT4")) : dspec::to_upper_utf8(dspec::t(it.label));
-                dspec::draw_pill(ui, r, lbl, true, on, dspec::pal::kBlue);
-                hub_hits_.add(r, idx);
-                ui.touch_first(r);
-                px += pw + gap;
+        for (int k = 0; k < pn; ++k) {
+            const int idx = primary[size_t(k)];
+            const Item& it = items_[size_t(idx)];
+            const float py = p_start_y + float(k) * (p_row_h + p_gap);
+            const gt3r::UiRect hit_r{rail.x + 10.0f, py, rail.w - 20.0f, p_row_h};
+            const bool on = !more_open_ && idx == sel_;
+            const bool hov = !more_open_ && has_mouse && hit_r.contains(mx, my);
+
+            if (on) {
+                dspec::draw_aa_fill(r, hit_r.x, hit_r.y, hit_r.w, hit_r.h, 5.5f, gt3r::Color{238, 241, 246, 248});
+            } else if (hov) {
+                dspec::draw_aa_fill(r, hit_r.x, hit_r.y, hit_r.w, hit_r.h, 5.5f, gt3r::Color{255, 255, 255, 18});
             }
+
+            const std::string title = it.action == 7 ? std::string(dspec::tr("PLAY GT4", "MAIN GT4"))
+                                                     : dspec::to_upper_utf8(dspec::t(it.label));
+            const std::string sub = primary_subtitle(it, app);
+            const float title_em = compact_p ? 13.5f : 14.5f;
+            const float sub_em = 9.3f;
+            const float text_x = inner_x + 2.0f;
+            const float text_max_w = inner_w - 4.0f;
+
+            dspec::font_draw(ui, gt3r::FontFace::Title, title_em, text_x, py + (compact_p ? 4.0f : 6.0f),
+                             dspec::font_clip(gt3r::FontFace::Title, title_em, title, text_max_w),
+                             on ? gt3r::Color{18, 22, 30, 255} : gt3r::Color{242, 245, 250, 245});
+            if (!sub.empty()) {
+                dspec::font_draw(ui, gt3r::FontFace::Body, sub_em, text_x, py + (compact_p ? 17.0f : 21.5f),
+                                 dspec::font_clip(gt3r::FontFace::Body, sub_em, sub, text_max_w),
+                                 on ? gt3r::Color{66, 74, 88, 245} : gt3r::Color{154, 164, 180, 215});
+            }
+
+            hub_hits_.add(hit_r, idx);
+            ui.touch_first(hit_r);
         }
 
-        // Single Slim Horizontal GT7 Dock along the bottom (6 clean monochrome tiles, ZERO colored bars!)
-        const float dock_w = std::min(avail_w, 684.0f);
-        const float dock_x = center_x - dock_w * 0.5f;
-        const float dock_y = 256.0f;
-        const float dock_h = 46.0f;
-        if (!dock.empty()) {
-            const float gap = 7.0f;
-            const int dn = int(dock.size());
-            const float cw = (dock_w - gap * float(dn - 1)) / float(dn);
-            for (int k = 0; k < dn; ++k) {
-                const int id = dock[size_t(k)];
-                const gt3r::UiRect r{dock_x + float(k) * (cw + gap), dock_y, cw, dock_h};
-                const bool on = (!more_open_ && id == sel_) || (more_open_ && id == kMoreToggleId);
-                dspec::draw_card(ui, r, on, dspec::pal::kBlue, 6.0f);
-                if (id == kMoreToggleId) {
-                    const std::string lbl = more_open_ ? dspec::tr("CLOSE", "TUTUP") : dspec::tr("MORE...", "LAINNYA...");
-                    const std::string tag = std::to_string(drawer.size()) + (dspec::is_id() ? " alat" : " tools");
-                    dspec::font_draw(ui, gt3r::FontFace::Title, 13.5f, r.x + 10.0f, r.y + 9.5f,
-                                     dspec::font_clip(gt3r::FontFace::Title, 13.5f, lbl, r.w - 16.0f),
-                                     on ? dspec::pal::kText : gt3r::Color{228, 234, 246, 245});
-                    dspec::font_draw(ui, gt3r::FontFace::Body, 10.5f, r.x + 10.0f, r.y + 26.5f,
-                                     dspec::font_clip(gt3r::FontFace::Body, 10.5f, tag, r.w - 16.0f), dspec::pal::kDim);
-                } else {
-                    const Item& it = items_[size_t(id)];
-                    const std::string tlbl = dspec::to_upper_utf8(dspec::t(it.label));
-                    dspec::font_draw(ui, gt3r::FontFace::Title, 13.5f, r.x + 10.0f, r.y + 9.5f,
-                                     dspec::font_clip(gt3r::FontFace::Title, 13.5f, tlbl, r.w - 16.0f),
-                                     on ? dspec::pal::kText : gt3r::Color{228, 234, 246, 245});
-                    const std::string tag = action_tagline(it);
-                    if (!tag.empty()) {
-                        dspec::font_draw(ui, gt3r::FontFace::Body, 10.5f, r.x + 10.0f, r.y + 26.5f,
-                                         dspec::font_clip(gt3r::FontFace::Body, 10.5f, tag, r.w - 16.0f), dspec::pal::kDim);
-                    }
-                }
-                hub_hits_.add(r, id);
-                ui.touch_first(r);
+        const float p_bottom = p_start_y + (pn > 0 ? float(pn) * p_row_h + float(pn - 1) * p_gap : 0.0f);
+        const float div2_y = p_bottom + (compact_p ? 7.0f : 10.0f);
+        ui.fill(inner_x, div2_y, inner_w, 1.0f, gt3r::Color{255, 255, 255, 34});
+
+        // 3) Clean 2-column open typographic utility index (zero individual boxes)
+        const int dn = int(dock.size());
+        const int rows_u = std::max(1, (dn + 1) / 2);
+        const float u_col_gap = 8.0f;
+        const float u_col_w = (inner_w - u_col_gap) * 0.5f;
+        const float u_row_h = compact_p ? 18.5f : 20.5f;
+        const float u_start_y = div2_y + (compact_p ? 7.0f : 9.0f);
+        const int active_mods = active_mod_count(app);
+
+        for (int k = 0; k < dn; ++k) {
+            const int id = dock[size_t(k)];
+            const int col = k / rows_u;
+            const int row = k % rows_u;
+            const float ux = inner_x + float(col) * (u_col_w + u_col_gap);
+            const float uy = u_start_y + float(row) * u_row_h;
+            const gt3r::UiRect hit_r{ux - 5.0f, uy - 1.5f, u_col_w + 8.0f, u_row_h - 1.5f};
+            const bool on = (!more_open_ && id == sel_) || (more_open_ && id == kMoreToggleId);
+            const bool hov = !more_open_ && has_mouse && hit_r.contains(mx, my);
+
+            if (on) {
+                dspec::draw_aa_fill(r, hit_r.x, hit_r.y, hit_r.w, hit_r.h, 4.0f, gt3r::Color{238, 241, 246, 245});
+            } else if (hov) {
+                dspec::draw_aa_fill(r, hit_r.x, hit_r.y, hit_r.w, hit_r.h, 4.0f, gt3r::Color{255, 255, 255, 18});
             }
+
+            std::string lbl;
+            if (id == kMoreToggleId) {
+                lbl = more_open_ ? dspec::tr("CLOSE", "TUTUP") : dspec::tr("MORE...", "LAINNYA...");
+            } else {
+                const Item& it = items_[size_t(id)];
+                lbl = dspec::to_upper_utf8(dspec::t(it.label));
+                if (it.action == 21 && active_mods > 0) lbl += " (" + std::to_string(active_mods) + ")";
+            }
+
+            const float em = 11.2f;
+            const float ty = hit_r.y + (hit_r.h - dspec::font_cap(gt3r::FontFace::Title, em)) * 0.5f;
+            dspec::font_draw(ui, gt3r::FontFace::Title, em, ux, ty,
+                             dspec::font_clip(gt3r::FontFace::Title, em, lbl, u_col_w),
+                             on ? gt3r::Color{18, 22, 30, 255} : gt3r::Color{228, 234, 244, 235});
+
+            hub_hits_.add(hit_r, id);
+            ui.touch_first(hit_r);
         }
 
-        // Clean 1-line context caption beneath the dock
+        // 4) Quiet context description at bottom of the left glass sheet (or semantic red error if present)
+        const float cap_y = u_start_y + float(rows_u) * u_row_h + 7.0f;
+        const float cap_room = (rail.bottom() - 9.0f) - cap_y;
         const std::string err = !error_.empty() ? error_ : !app.last_error().empty() ? app.last_error() : d.problem;
+        std::string caption;
+        gt3r::Color cap_col{158, 168, 184, 218};
         if (!err.empty()) {
-            dspec::font_center_in(ui, gt3r::FontFace::Body, 11.0f, dock_x, dock_w, 316.0f,
-                                  dspec::font_clip(gt3r::FontFace::Body, 11.0f, err, dock_w), dspec::pal::kBad);
+            caption = err;
+            cap_col = dspec::pal::kBad;
         } else if (sel_ == kMoreToggleId) {
-            dspec::font_center_in(ui, gt3r::FontFace::Body, 11.0f, dock_x, dock_w, 316.0f,
-                                  dspec::tr("Online Battle, Car Database, Save Editor, Disc Library, Developer Tools & Quit.",
-                                            "Balap Online, Database Mobil, Editor Save, Daftar Disc, Alat Pengembang & Keluar."),
-                                  gt3r::Color{180, 190, 206, 228});
+            caption = dspec::tr("Online Battle, Car Database, Save Editor, Disc Library, Developer Tools & Quit.",
+                                "Balap Online, Database Mobil, Editor Save, Daftar Disc, Alat Pengembang & Keluar.");
         } else if (sel_ >= 0 && sel_ < int(items_.size())) {
-            dspec::font_center_in(ui, gt3r::FontFace::Body, 11.0f, dock_x, dock_w, 316.0f,
-                                  dspec::font_clip(gt3r::FontFace::Body, 11.0f, action_help(items_[size_t(sel_)], app), dock_w),
-                                  gt3r::Color{180, 190, 206, 228});
+            caption = action_help(items_[size_t(sel_)], app);
+        }
+        if (!caption.empty() && cap_room >= 11.0f) {
+            const float cap_em = 9.2f;
+            const float line_h = 11.5f;
+            const int max_lines = std::clamp(int(cap_room / line_h), 1, 3);
+            std::vector<std::string> lines = dspec::font_wrap(gt3r::FontFace::Body, cap_em, caption, inner_w);
+            for (int li = 0; li < int(lines.size()) && li < max_lines; ++li) {
+                std::string line = lines[size_t(li)];
+                if (li == max_lines - 1 && int(lines.size()) > max_lines) {
+                    line = dspec::font_clip(gt3r::FontFace::Body, cap_em, line + " " + lines[size_t(li + 1)], inner_w);
+                }
+                dspec::font_draw(ui, gt3r::FontFace::Body, cap_em, inner_x, cap_y + float(li) * line_h, line, cap_col);
+            }
         }
 
-        // Floating Monochrome Tools Drawer (only when "More..." is tapped!)
+        // 5) Right 70% pure cinema: ultra-quiet top-right "ID  |  19:26" and bottom-right prompt glyphs only
+        const float right_x = S.right() - 18.0f;
+        const float top_y = 16.0f;
+        const float top_em = 12.2f;
+        const std::string clk = dspec::local_clock_hhmm();
+        const float clk_w = dspec::font_width(gt3r::FontFace::Body, top_em, clk);
+        dspec::font_right(ui, gt3r::FontFace::Body, top_em, right_x, top_y, clk, gt3r::Color{228, 234, 244, 224}, true);
+
+        const float sep_x = right_x - clk_w - 11.0f;
+        ui.fill(sep_x, top_y + 1.0f, 1.0f, 10.5f, gt3r::Color{255, 255, 255, 62});
+
+        const std::string lang_lbl = dspec::is_id() ? "ID" : "EN";
+        const float lang_w = dspec::font_width(gt3r::FontFace::Body, top_em, lang_lbl);
+        const float lang_right = sep_x - 11.0f;
+        lang_pill_ = {lang_right - lang_w - 10.0f, top_y - 6.0f, lang_w + 20.0f, 23.0f};
+        const bool lhov = has_mouse && lang_pill_.contains(mx, my);
+        if (lhov) {
+            dspec::draw_aa_fill(r, lang_pill_.x, lang_pill_.y, lang_pill_.w, lang_pill_.h, 4.5f, gt3r::Color{255, 255, 255, 24});
+        }
+        dspec::font_right(ui, gt3r::FontFace::Body, top_em, lang_right, top_y, lang_lbl,
+                          lhov ? gt3r::Color{255, 255, 255, 255} : gt3r::Color{228, 234, 244, 224}, true);
+        ui.touch_first(lang_pill_);
+
+        const std::string hint = more_open_
+                                     ? dspec::tr("{Arrows} select   {Cross} open   {Triangle} close",
+                                                 "{Arrows} pilih   {Cross} buka   {Triangle} tutup")
+                                     : dspec::tr("{Arrows} select   {Cross} open", "{Arrows} pilih   {Cross} buka");
+        dspec::font_right(ui, gt3r::FontFace::Body, 11.5f, right_x, H - 23.0f, hint,
+                          gt3r::Color{212, 220, 232, 214}, true);
+
+        // 6) Matching translucent Tools & Utilities popover sheet (appears cleanly to the right of the left rail)
         if (more_open_ && !drawer.empty()) {
-            ui.fill(0, 22.0f, ui.width(), ui.height() - 39.0f, gt3r::Color{4, 6, 11, 165});
-            const int cols = 3;
-            const int rows_n = (int(drawer.size()) + cols - 1) / cols;
-            const float dw = std::min(avail_w, 486.0f);
-            const float pad = 12.0f, gx = 8.0f, gy = 8.0f, ch = 46.0f;
-            const float dh = 28.0f + float(rows_n) * ch + float(rows_n - 1) * gy + pad * 2.0f;
-            const float dx = center_x - dw * 0.5f;
-            const float dy = std::max(36.0f, dock_y - dh - 10.0f);
+            const float dx = rail.right() + 12.0f;
+            const float dw = std::min(S.right() - dx - 16.0f, 220.0f);
+            const float dpad = 14.0f;
+            const float hdr_h = 26.0f;
+            const float d_row_h = 29.0f;
+            const float d_gap = 3.0f;
+            const float dh = hdr_h + float(drawer.size()) * d_row_h + float(drawer.size() - 1) * d_gap + dpad * 2.0f;
+            const float dy = std::max(rail.y, rail.bottom() - dh);
             drawer_rect_ = {dx, dy, dw, dh};
 
-            ui.fill_round(dx, dy, dw, dh, 8.0f, gt3r::Color{10, 13, 20, 244});
-            ui.frame_round(dx, dy, dw, dh, 8.0f, 1.0f, gt3r::Color{255, 255, 255, 82});
-            dspec::font_draw(ui, gt3r::FontFace::Title, 13.0f, dx + pad, dy + 9.0f,
-                             dspec::tr("TOOLS & UTILITIES", "ALAT & UTILITAS"), gt3r::Color{214, 222, 236, 238});
-            dspec::font_right(ui, gt3r::FontFace::Body, 10.5f, dx + dw - pad, dy + 10.0f,
-                              dspec::tr("{Triangle} or tap outside to close", "{Triangle} atau ketuk luar untuk tutup"), dspec::pal::kDim);
+            dspec::draw_aa_fill(r, dx, dy, dw, dh, 8.5f, gt3r::Color{14, 18, 26, 188});
+            dspec::draw_grad_v(r, dx + 4.0f, dy + 1.0f, dw - 8.0f, 24.0f,
+                               gt3r::Color{255, 255, 255, 14}, gt3r::Color{255, 255, 255, 0});
+            dspec::draw_aa_frame(r, dx, dy, dw, dh, 8.5f, false, gt3r::Color{255, 255, 255, 64});
 
-            const float cw = (dw - pad * 2.0f - gx * float(cols - 1)) / float(cols);
+            dspec::font_draw(ui, gt3r::FontFace::Title, 11.5f, dx + dpad, dy + 11.0f,
+                             dspec::tr("TOOLS & UTILITIES", "ALAT & UTILITAS"), gt3r::Color{178, 188, 204, 228});
+            dspec::font_right(ui, gt3r::FontFace::Body, 9.5f, dx + dw - dpad, dy + 12.0f,
+                              dspec::tr("{Triangle} close", "{Triangle} tutup"), gt3r::Color{148, 158, 174, 200});
+            ui.fill(dx + dpad, dy + hdr_h + 2.0f, dw - dpad * 2.0f, 1.0f, gt3r::Color{255, 255, 255, 32});
+
             for (int k = 0; k < int(drawer.size()); ++k) {
                 const int idx = drawer[size_t(k)];
                 const Item& it = items_[size_t(idx)];
-                const int rr = k / cols, cc = k % cols;
-                const gt3r::UiRect r{dx + pad + float(cc) * (cw + gx), dy + 28.0f + float(rr) * (ch + gy), cw, ch};
+                const float ry = dy + hdr_h + 10.0f + float(k) * (d_row_h + d_gap);
+                const gt3r::UiRect hr{dx + 8.0f, ry, dw - 16.0f, d_row_h};
                 const bool on = idx == sel_;
-                dspec::draw_card(ui, r, on, dspec::pal::kBlue, 5.0f);
-                const std::string tlbl = dspec::to_upper_utf8(dspec::t(it.label));
-                dspec::font_draw(ui, gt3r::FontFace::Title, 13.0f, r.x + 10.0f, r.y + 9.5f,
-                                 dspec::font_clip(gt3r::FontFace::Title, 13.0f, tlbl, r.w - 16.0f),
-                                 on ? dspec::pal::kText : gt3r::Color{228, 234, 246, 245});
-                const std::string tag = action_tagline(it);
-                if (!tag.empty()) {
-                    dspec::font_draw(ui, gt3r::FontFace::Body, 10.5f, r.x + 10.0f, r.y + 26.5f,
-                                     dspec::font_clip(gt3r::FontFace::Body, 10.5f, tag, r.w - 16.0f), dspec::pal::kDim);
+                const bool hov = has_mouse && hr.contains(mx, my);
+
+                if (on) {
+                    dspec::draw_aa_fill(r, hr.x, hr.y, hr.w, hr.h, 5.0f, gt3r::Color{238, 241, 246, 248});
+                } else if (hov) {
+                    dspec::draw_aa_fill(r, hr.x, hr.y, hr.w, hr.h, 5.0f, gt3r::Color{255, 255, 255, 18});
                 }
-                hub_hits_.add(r, idx);
-                ui.touch_first(r);
+
+                const std::string tlbl = dspec::to_upper_utf8(dspec::t(it.label));
+                const std::string tag = action_tagline(it);
+                const float tx = dx + dpad;
+                const float tw = dw - dpad * 2.0f;
+                dspec::font_draw(ui, gt3r::FontFace::Title, 12.5f, tx, ry + 4.0f,
+                                 dspec::font_clip(gt3r::FontFace::Title, 12.5f, tlbl, tw),
+                                 on ? gt3r::Color{18, 22, 30, 255} : gt3r::Color{238, 242, 248, 242});
+                if (!tag.empty()) {
+                    dspec::font_draw(ui, gt3r::FontFace::Body, 9.0f, tx, ry + 16.5f,
+                                     dspec::font_clip(gt3r::FontFace::Body, 9.0f, tag, tw),
+                                     on ? gt3r::Color{68, 76, 90, 242} : gt3r::Color{152, 162, 178, 212});
+                }
+                hub_hits_.add(hr, idx);
+                ui.touch_first(hr);
             }
         }
-
-        dspec::draw_footer_bar(ui, more_open_
-            ? dspec::tr("{Arrows}: select  {Cross}: open  {Triangle}: close", "{Arrows}: pilih  {Cross}: buka  {Triangle}: tutup")
-            : dspec::tr("{Arrows}: select  {Cross}: open  •  Tap any pill or tile", "{Arrows}: pilih  {Cross}: buka  •  Ketuk tombol atau kartu"));
     }
 
     bool developer_ = false;

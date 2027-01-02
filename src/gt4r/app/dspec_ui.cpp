@@ -936,6 +936,61 @@ void draw_backdrop(App& app, gt3r::Ui& ui, bool hero_mode) {
     }
 }
 
+void draw_editorial_hero_backdrop(SDL_Renderer* r, float w, float h, float rail_right_x) {
+    if (!r || w <= 0.0f || h <= 0.0f) return;
+    draw_grad_v(r, 0.0f, 0.0f, w, h, gt3r::Color{6, 8, 14, 255}, gt3r::Color{4, 6, 10, 255});
+
+    if (SDL_Texture* tex = g_tex.get_hero(r); tex && g_tex.hero_w > 0 && g_tex.hero_h > 0) {
+        const float tw = float(g_tex.hero_w);
+        const float th = float(g_tex.hero_h);
+        const float src_aspect = tw / th;
+        const float dst_aspect = w / std::max(1.0f, h);
+
+        SDL_FRect src{0.0f, 0.0f, tw, th};
+        if (src_aspect > dst_aspect) {
+            const float nw = th * dst_aspect;
+            src.x = (tw - nw) * 0.5f;
+            src.w = nw;
+        } else {
+            const float nh = tw / dst_aspect;
+            src.y = (th - nh) * 0.5f;
+            src.h = nh;
+        }
+
+        // In hero_gt7.png the Cadillac rear wing sits around u=0.244 and nose at u=0.664.
+        // Shift horizontally so the car clears the left editorial glass rail cleanly while
+        // preserving the bright right-side headlight beam.
+        const float rear_u = (0.244f * tw - src.x) / std::max(1.0f, src.w);
+        const float front_u = (0.664f * tw - src.x) / std::max(1.0f, src.w);
+        const float desired_rear_x = rail_right_x + std::clamp(w * 0.036f, 16.0f, 34.0f);
+        const float max_shift = std::max(0.0f, w * 0.80f - front_u * w);
+        const float shift_x = std::clamp(desired_rear_x - rear_u * w, 0.0f, max_shift);
+
+        SDL_SetTextureColorMod(tex, 255, 255, 255);
+        SDL_SetTextureAlphaMod(tex, 252);
+
+        if (shift_x > 0.5f) {
+            // Seamless horizontal motion-blur continuation behind the translucent left glass rail
+            const SDL_FRect src_ext{src.x, src.y, std::min(2.0f, src.w), src.h};
+            const SDL_FRect dst_ext{0.0f, 0.0f, shift_x + 1.0f, h};
+            SDL_RenderTexture(r, tex, &src_ext, &dst_ext);
+
+            const float vis_w = w - shift_x;
+            const SDL_FRect src_main{src.x, src.y, src.w * (vis_w / w), src.h};
+            const SDL_FRect dst_main{shift_x, 0.0f, vis_w, h};
+            SDL_RenderTexture(r, tex, &src_main, &dst_main);
+        } else {
+            const SDL_FRect dst{0.0f, 0.0f, w, h};
+            SDL_RenderTexture(r, tex, &src, &dst);
+        }
+        SDL_SetTextureAlphaMod(tex, 255);
+    }
+
+    // Whisper-light natural corner scrims for top-right clock & bottom-right prompts (keeps Cadillac 100% crisp)
+    draw_grad_v(r, 0.0f, 0.0f, w, h * 0.14f, gt3r::Color{4, 6, 11, 78}, gt3r::Color{4, 6, 11, 0});
+    draw_grad_v(r, 0.0f, h * 0.84f, w, h * 0.16f, gt3r::Color{4, 6, 11, 0}, gt3r::Color{4, 6, 11, 108});
+}
+
 void draw_card(gt3r::Ui& ui, const gt3r::UiRect& r, bool focused, gt3r::Color /*accent*/, float radius) {
     const gt3r::Color bg = focused ? gt3r::Color{24, 29, 40, 232} : gt3r::Color{10, 13, 20, 198};
     ui.fill_round(r.x, r.y, r.w, r.h, radius, bg);
