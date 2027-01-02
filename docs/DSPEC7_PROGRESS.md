@@ -54,7 +54,7 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 
 | Commit | Ringkasan Perubahan |
 |---|---|
-| *terbaru* | **Fix Warna Badge Ban Hard (`RSH`/`RH`):** Mengubah warna ring/kapsul ban Racing Hard & Super Hard menjadi Putih Pirelli F1 (bukan merah Soft) agar kontras jelas di `QuickTunePopup` & `QuickGrid`. |
+| `a6836a9` | **Fix Warna Badge Ban Hard (`RSH`/`RH`):** Mengubah warna ring/kapsul ban Racing Hard & Super Hard menjadi Putih Pirelli F1 (bukan merah Soft) agar kontras jelas di `QuickTunePopup` & `QuickGrid`. |
 | `89f87a0` | **QuickTunePopup F1 Pit Wall Overhaul (Opsi 2):** Rombak total `QuickTunePopup` (`QUICK TUNE // CAR SETUP`) dengan header miring `GT4 D-SPEC 7`, slider zero-center interaktif Power/Weight/Top Speed + selector Driving Aids/Transmission, kartu Live Telemetry HP/KG/KG:HP dengan badge delta hijau/merah + bar stock-vs-tuned, kartu Tire Strategy lengkap dengan skematik sasis 4-roda live, serta dock crimson glass (`APPLY SETUP / RESET / CANCEL`) dengan dukungan penuh D-Pad, `X`/`△`, dan tap/drag sentuh. |
 | `7d5fea2` | **QuickGrid F1 Broadcast Overhaul:** Banner miring `GT4 D-SPEC 7` + bendera negara sirkuit, tabel HiDPI Barlow + `HP`/`KG` asli `SpecDb`, corner slash `01..06`, cincin ban F1 smooth 32-segmen + fix prioritas warna `RSH`/`RH` sebelum `RS`, support huruf kapital UTF-8 Latin-1 (`NÜRBURGRING`), dan dock crimson glass. |
 | `25e952b` | **Dokumentasi & Rapih Repo:** Menambahkan `docs/DSPEC7_PROGRESS.md`, `docs/DSPEC7_ARCHITECTURE.md`, dan ringkasan fork di `README.md`. |
@@ -75,5 +75,8 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 
 ## 4. Rencana Berikutnya (Next Up)
 
-1. **Audit & Polish Bab B** (`OptionRoot`, `ReplayTheaterRoot`, `LobbyRoot`, `HomeRoot`) satu per satu berdasarkan hasil tes perangkat asli.
-2. **Modernisasi Menu Tambahan** (Pause Menu, Race Result, atau halaman GT Mode pilihan user).
+1. **Rombak & Fix Scroll `OptionRoot` (`OPSI GAME`)** *(antrean aktif)*:
+   - Fix bug `render_option` yang belum punya `scroll_y` & clipping saat fokus turun ke grup ke-5 (`MISCELLANEOUS`).
+   - Upgrade total desain ke standar GT4 D-Spec 7 (header miring `GT4 D-SPEC 7`, HiDPI Barlow, ikon khusus 4× SS termasuk `MISCELLANEOUS`, layout padat tanpa baris kosong, dan panel info/deskripsi — menunggu pilihan konsep desain dari user).
+2. **Audit & Polish sisa Bab B** (`ReplayTheaterRoot`, `LobbyRoot`, `HomeRoot`) satu per satu berdasarkan hasil tes perangkat asli.
+3. **Modernisasi Menu Tambahan & Tag Rilis Permanen (`v1.0`)** setelah seluruh menu yang diinginkan terverifikasi stabil.

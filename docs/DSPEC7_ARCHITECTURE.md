@@ -8,9 +8,9 @@ Panduan teknis lengkap untuk arsitektur **GT4 D-Spec 7 Native HD UI (UI v5)**, a
 
 | File | Peran |
 |---|---|
-| `src/gt4r/app/dspec_menu_ui.h` | Deklarasi class `DspecMenuUi`, enum `PageKind` (13 halaman), cache tekstur GT4/disk, `SectorMap`, hitboxes, dan state navigasi/fade. |
-| `src/gt4r/app/dspec_menu_ui.cpp` | Siklus hidup tekstur (`load_tex`, `release_textures`), SDF 9-slice anti-aliased (`draw_aa_fill`, `draw_aa_frame`), `draw_widget_image` (dengan fallback `MakerRoot` image-pack), transisi dip-to-black, Garage/Online hop, serta implementasi `TopRoot`, `GameRoot`, `CategoryRoot`, `CourseRoot`, dan `ConfirmDialog`. |
-| `src/gt4r/app/dspec_menu_ui_v5.cpp` | Implementasi Bab A & B v5: `MakerRoot`, `CarRoot`, `SettingPopup`, `QuickGrid`, `OptionRoot`, `ReplayTheaterRoot`, `LobbyRoot`, `HomeRoot`, parser telemetri `SpecDb`, ekstraktor warna cat `collect_specdb_paints`, dan widget cycler `cycle_popup_widget`. |
+| `src/gt4r/app/dspec_menu_ui.h` | Deklarasi class `DspecMenuUi`, enum `PageKind` (14 halaman termasuk `QuickTunePopup`), cache tekstur GT4/disk, `SectorMap`, hitboxes, dan state navigasi/fade. |
+| `src/gt4r/app/dspec_menu_ui.cpp` | Siklus hidup tekstur (`load_tex`, `release_textures`), SDF 9-slice anti-aliased (`draw_aa_fill`, `draw_aa_frame`), `draw_widget_image` (dengan fallback `MakerRoot` image-pack), transisi dip-to-black + deteksi modal (`SettingPopup`/`QuickTunePopup`), Garage/Online hop, serta implementasi `TopRoot`, `GameRoot`, `CategoryRoot`, `CourseRoot`, dan `ConfirmDialog`. |
+| `src/gt4r/app/dspec_menu_ui_v5.cpp` | Implementasi Bab A & B v5: `MakerRoot`, `CarRoot`, `SettingPopup`, `QuickGrid`, `QuickTunePopup`, `OptionRoot`, `ReplayTheaterRoot`, `LobbyRoot`, `HomeRoot`, parser telemetri `SpecDb`, ekstraktor warna cat `collect_specdb_paints`, widget cycler `cycle_popup_widget`, `set_slider_value_live`, dan helper F1 Broadcast (`resolve_tire_badge`, `draw_slanted_quad_v`, `draw_smooth_tire_ring`, `draw_qt_tire_schematic`). |
 | `src/gt4r/app/dspec_ui.h` / `dspec_ui.cpp` | Utilitas inti D-Spec 7: terjemahan `dspec::tr(en, id)`, font HiDPI Barlow (`font_draw`, `font_center_in`, `font_right`, `font_width`, `font_clip`), gradasi `draw_grad_v`/`draw_grad_h`, dan `compute_safe_zone(app, ui)`. |
 | `src/gt4r/app/menu_cars.h` / `menu_cars.cpp` | Renderer mobil 3D untuk `CarRoot` & `SettingPopup`: `set_hide_stage`, `set_paddock_turntable`, `set_paddock_reflection`, `last_car_yaw()`, serta proyeksi 3D `draw_paddock_turntable` langsung pada bidang `y = 0`. |
 | `packaging/make_brand_central_art.py` | Generator deterministik Python (Pillow, 4× supersampled) untuk `brand_central_icons.png` dan `gt4_dspec_badge.png`. |
@@ -72,18 +72,24 @@ python3 packaging/make_brand_central_art.py
   2. `MenuCars::draw_paddock_turntable()` di `src/gt4r/app/menu_cars.cpp` memproyeksikan lingkaran turntable 72-segmen, cincin LED putih dingin, seam radial berputar (`-yaw_rad`), dan bayangan kontak AO langsung pada koordinat dunia **`y = 0`** menggunakan matriks `proj * view` kamera GT4.
   3. Hasilnya selalu 100% terkunci pada roda mobil di segala rasio layar (16:9, 20:9, 21:9, 4:3) + refleksi cermin 3D real-time (`set_paddock_reflection(0.22f)`).
 
-### B. Mekanisme Input `OptionMenu` & `SliderBar` di `SettingPopup`
+### B. Mekanisme Input `OptionMenu` & `SliderBar` di `SettingPopup` & `QuickTunePopup`
 - **Masalah lama:** Mengirim `rt.key(menu::Key::Left/Right)` langsung ke `OptionMenu` yang tertutup **diabaikan** oleh `widget_classes.cpp` (`OptionMenu` hanya menerima `Key::Accept` untuk membuka dropdown, lalu `Up`/`Down`, lalu `Accept`). Hal sama berlaku untuk `SliderBar` dengan mode `popup = 1`.
-- **Solusi permanen:** Helper `cycle_popup_widget()` di `src/gt4r/app/dspec_menu_ui_v5.cpp`:
-  - Untuk `OptionMenu`: fokuskan widget → `Accept` (memicu `onPopupOpen`) → hitung item `sensitive` berikutnya → set properti `index` → fokuskan widget → `Accept` (memicu `option_close`, `arrange_option_menu`, `onValueChanged`, `onPopupClosed`, dan suara klik).
-  - Untuk `SliderBar`/`ScaleBar`: deteksi `popup` & sumbu (`direction`/`horizontal`), buka bila perlu, kirim tombol arah, wrap bila diminta (tombol `X` di batas maksimum), lalu tutup & commit.
+- **Solusi permanen:**
+  - Helper `cycle_popup_widget()` di `src/gt4r/app/dspec_menu_ui_v5.cpp` mengoperasikan siklus lengkap `Accept` → `index` → `Accept` sehingga memicu `onPopupOpen`, `onValueChanged`, `onPopupClosed`, dan suara klik GT4 asli.
+  - Untuk slider real-time di `QuickTunePopup` (Power `-20..+20%`, Weight `-10..+10%`, Top Speed), `set_slider_value_live()` memperbarui nilai slider secara langsung (mendukung D-Pad maupun tap/drag di track) dan langsung menyegarkan telemetri HP/KG/KG:HP serta tombol `RESET` ke `0%`.
+  - Baik `SettingPopup` maupun `QuickTunePopup` terdaftar sebagai `is_modal` di `tick_transition()` agar muncul mulus di atas layar 3D tanpa flash hitam.
 
 ### C. Membaca Spesifikasi & Warna Pabrikan Asli dari `SpecDb`
 - **Statistik & kurva dyno (`parse_car_stats`):** Menggunakan `gt4r/formats/db/car_parts.h` (`db::car_parts`, `db::Engine`, `db::Chassis`, `db::Drivetrain`, `db::Gear`) sehingga angka HP, Nm, KG, distribusi bobot F/R, batas RPM, dan bentuk kurva tenaga/torsi akurat untuk seluruh mobil — tidak pernah menampilkan `----`.
 - **Warna cat asli (`collect_specdb_paints`):** `ColScroll::SelectBox` di GT4 belum terisi sebelum user menekan `X`. Karena itu warna pabrikan dibaca langsung dari tabel `CAR_VARIATION_<lang>` dan `VARIATION<lang>` (plus `<lang>_StrDB` / `UnistrDB`), sambil menghormati flag hidden-paint GT4 (`GENERIC_CAR` `row[0x12] & 2`) dan `car_color` pada `CarFace`.
 
-### D. Aturan Visual & Safe-Zone Android
-1. **Touch Safe-Zone:** Selalu hitung `dspec::compute_safe_zone(app, ui)` agar header, kartu, filmstrip, dan footer tidak pernah tertutup tombol sentuh Android (`L1`, `SEL`, `D-Pad`, `R1`, `START`, `△□○✕`).
+### D. Skema Warna Ban F1 Pirelli & Kompatibilitas Compiler Android NDK
+- **Prioritas parsing compound (`resolve_tire_badge`):** Cek `RSH`/`RH`/`R1`/`R2` **sebelum** `RS`/`SH` agar `"RSH"` tidak pernah salah cocok ke Soft (`RS`) atau Sports Hard (`SH`). Skema warna F1 autentik: Hard/Super Hard = **Putih Pirelli (`H`)**, Medium = **Kuning Emas (`M`)**, Soft/Super Soft = **Merah (`S`)**, Sports = **Cyan**, Normal = **Silver**, Dirt = **Oranye**, Snow = **Biru Es**.
+- **Kapitalisasi UTF-8 (`to_upper_v5`):** Mendukung huruf beraksen Latin-1 UTF-8 (`0xC3 0xA0..0xBE` → `-0x20`) agar nama sirkuit seperti `NÜRBURGRING` dan `CÔTE D'AZUR` tidak patah jadi `NüRBURGRING`.
+- **Hindari `-Wnarrowing` di Clang NDK:** Android NDK Clang memperlakukan penyempitan `int` → `u8` di dalam inisialisasi kurung kurawal `Color{...}` sebagai **hard error** (walau GCC Linux hanya memberi warning). Selalu bungkus ekspresi dinamis dengan `u8(...)`.
+
+### E. Aturan Visual & Safe-Zone Android
+1. **Touch Safe-Zone:** Selalu hitung `dspec::compute_safe_zone(app, ui)` agar header, banner miring, kartu, filmstrip, dan footer tidak pernah tertutup tombol sentuh Android (`L1`, `SEL`, `D-Pad`, `R1`, `START`, `△□○✕`).
 2. **Tipografi & Simbol:** Gunakan `dspec::font_*` (Barlow HiDPI). Jangan pakai karakter Unicode seperti `•` yang tidak tersedia di Barlow; gambar lingkaran geometris (`ui.fill_circle`) untuk separator.
 3. **Sudut Melengkung (Rounded Cards):** Gunakan SDF 9-slice `draw_aa_fill` / `draw_aa_frame`. Hindari menempelkan `ui.fill(...)` persegi tajam tepat di sudut kartu karena akan menonjol keluar dari radius sudut.
 4. **`script::Value`:** Tidak memiliki method `as_int()` — gunakan `int(std::lround(v->value.as_float()))`.
