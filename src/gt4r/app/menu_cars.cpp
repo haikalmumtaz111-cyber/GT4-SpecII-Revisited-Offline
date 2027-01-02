@@ -169,6 +169,7 @@ void MenuCars::begin_frame(u64 frame, u64 motion_frame) {
     fading_now_ = false;
     hide_stage_ = false;
     paddock_reflection_ = 0.0f;
+    paddock_turntable_ = false;
     for (auto& [w, f] : faces_) f.seen = false;
 }
 
@@ -815,6 +816,133 @@ void MenuCars::roulette_light(const Mat4& to_page, const SDL_FRect& page_rect, f
     SDL_RenderGeometry(r, nullptr, points.data(), int(points.size()), index.data(), int(index.size()));
 }
 
+void MenuCars::draw_paddock_turntable(const Mat4& to_page, const SDL_FRect& page_rect, float cx, float cz, float yaw_deg,
+                                      const race::CarSpec* spec, float alpha) const {
+    if (alpha <= 0.01f) return;
+    SDL_Renderer* r = app_.renderer();
+    if (!r) return;
+
+    const float R = spec ? std::clamp(spec->wheelbase * 0.65f + 1.45f, 3.05f, 3.45f) : 3.15f;
+    const float yaw_rad = yaw_deg * 0.0174532925f;
+
+    auto proj_pt = [&](const Vec3& p, SDL_FPoint& out) -> bool {
+        const float pw = to_page.at(3, 0) * p.x + to_page.at(3, 1) * p.y + to_page.at(3, 2) * p.z + to_page.at(3, 3);
+        if (pw < 0.05f) return false;
+        const Vec3 q = apply(to_page, p, 1);
+        out = {page_rect.x + (q.x / pw + 1.0f) * 0.5f * page_rect.w,
+               page_rect.y + (1.0f - q.y / pw) * 0.5f * page_rect.h};
+        return true;
+    };
+
+    // 1. Multi-ring 3D perspective-locked brushed gunmetal turntable with recessed cool-white LED ring & bevel
+    struct RingDef {
+        float frac;
+        float r, g, b, a;
+    };
+    static constexpr RingDef kRings[] = {
+        {0.000f, 0.20f, 0.22f, 0.26f, 0.86f}, // Center brushed gunmetal lit softly from overhead LEDs
+        {0.540f, 0.14f, 0.16f, 0.20f, 0.88f}, // Mid brushed gunmetal deck
+        {0.910f, 0.09f, 0.10f, 0.13f, 0.93f}, // Outer brushed deck edge
+        {0.932f, 0.03f, 0.04f, 0.05f, 0.96f}, // Deep recessed LED channel inner wall
+        {0.946f, 0.72f, 0.82f, 0.94f, 0.84f}, // Recessed LED accent ring inner edge
+        {0.958f, 0.88f, 0.94f, 1.00f, 0.92f}, // Recessed LED accent ring peak glow
+        {0.968f, 0.03f, 0.04f, 0.06f, 0.95f}, // Recessed LED channel outer wall
+        {0.992f, 0.30f, 0.33f, 0.39f, 0.86f}, // Machined outer gunmetal bevel highlight
+        {1.020f, 0.03f, 0.04f, 0.06f, 0.68f}, // Outer pit rim shadow
+        {1.130f, 0.03f, 0.04f, 0.06f, 0.00f}, // Seamless fade into concrete paddock floor
+    };
+    constexpr int kNumRings = int(sizeof(kRings) / sizeof(kRings[0]));
+    constexpr int kAround = 72;
+
+    std::vector<SDL_Vertex> verts;
+    std::vector<int> idx;
+    verts.reserve(size_t(kNumRings) * size_t(kAround + 1));
+    idx.reserve(size_t(kNumRings - 1) * size_t(kAround) * 6);
+
+    for (int ri = 0; ri < kNumRings; ++ri) {
+        const float rad = R * kRings[ri].frac;
+        for (int k = 0; k <= kAround; ++k) {
+            const float ang = 6.2831853f * float(k) / float(kAround);
+            const float ca = std::cos(ang), sa = std::sin(ang);
+            SDL_FPoint sp{};
+            if (!proj_pt({cx + rad * ca, 0.0f, cz + rad * sa}, sp)) return;
+            // Subtle directional studio highlight so the metallic deck & bevel feel three-dimensional
+            const float shade = (ri == 7) ? (0.78f + 0.28f * std::max(0.0f, sa)) : (ri <= 2 ? (0.90f + 0.14f * sa) : 1.0f);
+            SDL_Vertex v{};
+            v.position = sp;
+            v.color = {std::min(1.0f, kRings[ri].r * shade), std::min(1.0f, kRings[ri].g * shade),
+                       std::min(1.0f, kRings[ri].b * shade), kRings[ri].a * alpha};
+            verts.push_back(v);
+            if (ri > 0 && k > 0) {
+                const int b = int(verts.size()) - 1;
+                const int up = b - (kAround + 1);
+                idx.insert(idx.end(), {up - 1, up, b, up - 1, b, b - 1});
+            }
+        }
+    }
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(r, nullptr, verts.data(), int(verts.size()), idx.data(), int(idx.size()));
+
+    // 2. Spinning 3D brushed-plate radial deck seams + inner machined groove (rotates in exact lockstep with tires!)
+    SDL_SetRenderDrawColor(r, 185, 200, 222, uint8_t(36.0f * alpha));
+    for (int s = 0; s < 8; ++s) {
+        const float a = -yaw_rad + float(s) * 0.78539816f;
+        const float ca = std::cos(a), sa = std::sin(a);
+        SDL_FPoint p0{}, p1{};
+        if (proj_pt({cx + R * 0.22f * ca, 0.0f, cz + R * 0.22f * sa}, p0) &&
+            proj_pt({cx + R * 0.905f * ca, 0.0f, cz + R * 0.905f * sa}, p1)) {
+            SDL_RenderLine(r, p0.x, p0.y, p1.x, p1.y);
+        }
+    }
+    // Subtle concentric machined groove at 0.62 R
+    SDL_SetRenderDrawColor(r, 175, 192, 215, uint8_t(30.0f * alpha));
+    for (int k = 0; k < kAround; ++k) {
+        const float a0 = 6.2831853f * float(k) / float(kAround);
+        const float a1 = 6.2831853f * float(k + 1) / float(kAround);
+        SDL_FPoint p0{}, p1{};
+        if (proj_pt({cx + R * 0.62f * std::cos(a0), 0.0f, cz + R * 0.62f * std::sin(a0)}, p0) &&
+            proj_pt({cx + R * 0.62f * std::cos(a1), 0.0f, cz + R * 0.62f * std::sin(a1)}, p1)) {
+            SDL_RenderLine(r, p0.x, p0.y, p1.x, p1.y);
+        }
+    }
+
+    // 3. True 3D Car-Aligned Grounded Contact Shadow / Ambient Occlusion on y = 0 (rotates with car chassis!)
+    if (spec) {
+        const float hw = std::clamp(spec->half_track[0] + 0.48f, 1.05f, 1.55f);
+        const float hl = std::clamp(spec->wheelbase * 0.5f + 1.15f, 2.05f, 2.85f);
+        const float cy = std::cos(yaw_rad), sy = std::sin(yaw_rad);
+        static constexpr float kAoRad[3] = {0.0f, 0.58f, 1.0f};
+        static constexpr float kAoA[3] = {0.66f, 0.34f, 0.0f};
+        constexpr int kAoSeg = 36;
+        std::vector<SDL_Vertex> av;
+        std::vector<int> ai;
+        av.reserve(3 * (kAoSeg + 1));
+        ai.reserve(2 * kAoSeg * 6);
+        for (int ri = 0; ri < 3; ++ri) {
+            for (int k = 0; k <= kAoSeg; ++k) {
+                const float a = 6.2831853f * float(k) / float(kAoSeg);
+                const float lx = hw * kAoRad[ri] * std::cos(a);
+                const float lz = hl * kAoRad[ri] * std::sin(a);
+                // Rotate local car footprint into world space (matches render::rotate_y(yaw_rad))
+                const float wx = cx + lx * cy + lz * sy;
+                const float wz = cz - lx * sy + lz * cy;
+                SDL_FPoint sp{};
+                if (!proj_pt({wx, 0.0f, wz}, sp)) return;
+                SDL_Vertex v{};
+                v.position = sp;
+                v.color = {0.01f, 0.015f, 0.025f, kAoA[ri] * alpha};
+                av.push_back(v);
+                if (ri > 0 && k > 0) {
+                    const int b = int(av.size()) - 1;
+                    const int up = b - (kAoSeg + 1);
+                    ai.insert(ai.end(), {up - 1, up, b, up - 1, b, b - 1});
+                }
+            }
+        }
+        SDL_RenderGeometry(r, nullptr, av.data(), int(av.size()), ai.data(), int(ai.size()));
+    }
+}
+
 void MenuCars::draw_roulette(menu::PrizeRoulette& roulette, const menu::Rect& at, const SDL_FRect& dst, float opacity) {
     roulette.drawn = true;
     std::vector<Car*> built(roulette.cars.size(), nullptr);
@@ -925,8 +1053,11 @@ void MenuCars::draw(const menu::LiveWidget& face, menu::Project* project, const 
         // (The stage stands there while a car loads.)
         Mat4 view, proj;
         Vec3 eye;
-        if (!hide_stage_ && s.advanced && !stage_.empty() && stage_camera(s.view, view, proj, eye))
-            draw_backdrops(backdrops(), view, proj, eye, menu_face3d::on_screen(page_part(), at, dst), opacity);
+        if (s.advanced && !stage_.empty() && stage_camera(s.view, view, proj, eye)) {
+            const SDL_FRect pr = menu_face3d::on_screen(page_part(), at, dst);
+            if (!hide_stage_) draw_backdrops(backdrops(), view, proj, eye, pr, opacity);
+            if (paddock_turntable_) draw_paddock_turntable(proj * view, pr, 0.0f, 0.0f, last_car_yaw_, nullptr, opacity);
+        }
         return;
     }
 
@@ -1155,6 +1286,9 @@ void MenuCars::draw(const menu::LiveWidget& face, menu::Project* project, const 
                 o.composite_alpha = std::clamp(opacity, 0.0f, 1.0f);
             }
         }
+    }
+    if (paddock_turntable_) {
+        draw_paddock_turntable(proj * view, page_rect, m.cur[0], z, yaw, &c->spec, std::clamp(opacity, 0.0f, 1.0f));
     }
     // `mirror` (normal mode): first the car and those models turned upside down about the floor
     // they stand on, without the car's shadow, its picture added to the page at 0.3 of its alpha

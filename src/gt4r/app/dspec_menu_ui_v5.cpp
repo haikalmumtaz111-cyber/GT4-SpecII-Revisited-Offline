@@ -2093,7 +2093,7 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
     const Tex& pbg = load_tex(paddock_bg_, dspec_art::kPaddockGarageBgPng, dspec_art::kPaddockGarageBgPng_size);
     const Tex& icons = load_tex(brand_icons_, dspec_art::kBrandCentralIconsPng, dspec_art::kBrandCentralIconsPng_size);
 
-    // 1. HD Turntable Paddock Garage Backdrop with subtle camera-synced parallax
+    // 1. HD Flat-Floor Paddock Garage Backdrop with subtle camera-synced parallax
     ui.fill(0, 0, W, H, Color{10, 12, 16, 255});
     const float yaw_rad = (cars ? cars->last_car_yaw() : 0.0f) * 0.0174533f;
     const float pad_x = W * 0.022f;
@@ -2101,12 +2101,6 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
     const float par_x = std::clamp(std::sin(yaw_rad) * 7.0f, -pad_x + 1.0f, pad_x - 1.0f);
     const float par_y = std::clamp(std::cos(yaw_rad) * 1.6f, -pad_y + 0.5f, pad_y - 0.5f);
     draw_cover(r, pbg, -pad_x + par_x, -pad_y + par_y, W + pad_x * 2.0f, H + pad_y * 2.0f, 255);
-
-    // Grounded Contact Shadow / Ambient Occlusion pool directly on the turntable surface beneath the car
-    const float ao_cx = W * 0.5f + par_x * 0.25f;
-    const float ao_cy = H * 0.655f;
-    draw_radial_ellipse(r, ao_cx, ao_cy, 148.0f, 30.0f, Color{3, 5, 8, 128}, Color{3, 5, 8, 0});
-    draw_radial_ellipse(r, ao_cx, ao_cy + 1.5f, 98.0f, 16.0f, Color{2, 3, 5, 155}, Color{2, 3, 5, 0});
 
     // Subtle overhead volumetric studio spotlight falloff tying the ceiling LED beams to the car bay
     draw_radial_ellipse(r, W * 0.5f + par_x * 0.5f, H * 0.34f, W * 0.30f, H * 0.36f,
@@ -2116,7 +2110,7 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
     dspec::draw_grad_v(r, 0, 0, W, 52.0f, Color{6, 8, 12, 160}, Color{6, 8, 12, 0});
     dspec::draw_grad_v(r, 0, H - 104.0f, W, 104.0f, Color{6, 8, 12, 0}, Color{6, 8, 12, 218});
 
-    // 2. Render REAL LIVE 3D ROTATING SHOWROOM CAR + Real-Time 3D Floor Reflection + Ground Shadow!
+    // 2. Render TRUE 3D y=0 Spinning Turntable + Car-Aligned 3D AO + 3D Floor Reflection + Live 3D Car!
     if (cars && data.car_face) {
         const float scale = float(Ui::kHeight) / 480.0f;
         const float x0 = (W - 640.0f * scale) * 0.5f;
@@ -2124,7 +2118,8 @@ void DspecMenuUi::render_car(App& app, Runtime& rt, LiveWidget& page, Ui& ui, Me
         cars->set_still(false);
         cars->set_page_scale(1.0f);
         cars->set_beside(side);
-        cars->set_hide_stage(true);           // Composite cleanly over our HD turntable paddock garage
+        cars->set_hide_stage(true);           // Composite cleanly over our flat-floor HD paddock garage
+        cars->set_paddock_turntable(true);    // True 3D perspective-locked spinning turntable on y = 0!
         cars->set_paddock_reflection(0.22f);  // Real-time 3D mirrored floor reflection on the brushed turntable!
         const menu::Rect at = data.car_face->data.rect("geometry").value_or(menu::Rect{0, 0, 640, 480});
         const SDL_FRect dst{x0 + at.x * scale, at.y * scale, at.w * scale, at.h * scale};

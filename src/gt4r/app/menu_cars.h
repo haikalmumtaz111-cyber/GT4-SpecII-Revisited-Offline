@@ -60,6 +60,8 @@ public:
     void set_hide_stage(bool hide) { hide_stage_ = hide; }
     // When > 0, draws a subtle real-time 3D mirrored floor reflection under the car even on advanced stages (e.g. Paddock turntable).
     void set_paddock_reflection(float alpha) { paddock_reflection_ = alpha > 0.0f ? (alpha < 0.6f ? alpha : 0.6f) : 0.0f; }
+    // When true, draws a true 3D perspective-locked spinning turntable & car-aligned AO on the y = 0 floor plane.
+    void set_paddock_turntable(bool on) { paddock_turntable_ = on; }
     // Latest showroom car yaw angle in degrees (used for subtle synced backdrop parallax).
     float last_car_yaw() const { return last_car_yaw_; }
     // Whether a car was fading in in the last picture, or a normal face's car was loading (its fade comes next): the pages
@@ -157,7 +159,10 @@ private:
     float beside_ = 0;
     bool hide_stage_ = false;
     float paddock_reflection_ = 0.0f;
+    bool paddock_turntable_ = false;
     float last_car_yaw_ = 0.0f;
+    void draw_paddock_turntable(const gt3r::render::Mat4& to_page, const SDL_FRect& page_rect, float cx, float cz, float yaw_deg,
+                                const race::CarSpec* spec, float alpha) const;
     menu::Rect page_part() const { return {-beside_, 0, 640 + 2 * beside_, 480}; }
     bool fading_ = false, fading_now_ = false; // a car fading in: in the last picture, in this one
     bool waiting_ = false, waiting_now_ = false; // a normal face's car loading: in the last picture, in this one
