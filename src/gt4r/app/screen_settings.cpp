@@ -110,7 +110,7 @@ public:
     SettingsScreen(App& app, int page, std::string install) : scripted_(app.scripted()), page_(std::clamp(page, 0, int(kPages) - 1)), install_(std::move(install)) {}
 
     bool menu_input_any_device() const override { return true; }
-    bool follows_aspect() const override { return native(); }
+    bool follows_aspect() const override { return native() || dspec::gt7_theme(); }
     bool holds_dynamic_resolution() const override { return native(); }
     // (nothing is taken in while a job reads the disc or the mods)
     bool takes_dropped_file(const std::string& path) const override { return dump_.running() || job_ || is_zip(path); }
@@ -124,6 +124,7 @@ public:
     }
 
     void update(App& app, double dt) override {
+        dspec::sync(app);
         // (the leaderboard has a page of the game's own, opened from the title: its tab is for where that cannot be shown)
         tab_count_ = leaderboard_page_shown(app) ? int(kBoard) : int(kPages);
         if (page_ >= tab_count_) turn_to(app, kDisc);
@@ -169,6 +170,11 @@ public:
                 return build(app);
             }
         }
+        if (dspec::gt7_theme()) {
+            update_gt7_split_deck(app, dt, m);
+            build(app);
+            return;
+        }
         if (!sub_page()) // (a sub-page: its own page, no tabs)
             for (const Pointer& a : app.pointer()) {
                 if (a.kind != Pointer::Kind::Click) continue;
@@ -192,8 +198,10 @@ public:
     }
 
     void render(App& app, Ui& ui) override {
+        dspec::sync(app);
         if (name_field_.keyboard_open()) {
             if (native()) native_.render(app, ui); // (in view behind the keyboard)
+            else if (dspec::gt7_theme()) render_gt7_split_deck(app, ui);
             else page_header(app, ui, "SETTINGS", "The camera's name");
             return name_field_.draw(ui);
         }
@@ -202,54 +210,38 @@ public:
             if (question_.open()) question_.render(ui);
             return;
         }
+        if (dspec::gt7_theme()) {
+            render_gt7_split_deck(app, ui);
+            if (job_ && (job_->stage() == InstallJob::Stage::Reading || job_->stage() == InstallJob::Stage::Installing))
+                work(ui, job_->stage() == InstallJob::Stage::Reading ? dspec::tr("Reading the archive", "Membaca arsip") : dspec::tr("Installing", "Memasang"), job_->progress());
+            if (dump_.running())
+                work(ui, std::string(dspec::tr("Saving the textures (", "Menyimpan tekstur (")) + std::to_string(dump_.saved()) + ")", dump_.progress(), dspec::tr("{Triangle}: stop", "{Triangle}: hentikan"));
+            if (question_.open()) question_.render(ui);
+            return;
+        }
         const bool sub = sub_page();
-        const bool gt7 = dspec::gt7_theme();
         if (sub) { // a sub-page: its name in the title, back to its tab, and no tabs
             page_header(app, ui, dspec::t("SETTINGS") + "  >  " + dspec::t(page_title_), "", std::string("< ") + kNames[page_]);
             for (gt3r::UiRect& t : tabs_) t = {};
         } else {
             page_header(app, ui, "SETTINGS", "GT4 D-Spec 7 " GT4R_VERSION);
-            if (gt7) {
-                const gt3r::UiRect& S = ui.safe();
-                float total_w = 0;
-                std::vector<float> ws;
-                ws.reserve(size_t(tab_count_));
-                for (int i = 0; i < tab_count_; ++i) {
-                    const float tw = std::ceil(Ui::text_width(dspec::t(kNames[i]))) + 16.0f;
-                    ws.push_back(tw);
-                    total_w += tw + 5.0f;
-                }
-                const float max_w = S.w - 28.0f;
-                const float shrink = total_w > max_w ? max_w / total_w : 1.0f;
-                float x = S.x + 14.0f;
-                for (int i = 0; i < tab_count_; ++i) {
-                    const float w = std::floor(ws[size_t(i)] * shrink);
-                    tabs_[i] = {x, 29.0f, w, 18.0f};
-                    dspec::draw_pill(ui, tabs_[i], kNames[i], i == page_, on_tabs_ && i == page_, dspec::pal::kBlue);
-                    x += w + 5.0f;
-                }
-            } else {
-                float x = 20;
-                for (int i = 0; i < tab_count_; ++i) {
-                    const std::string tn = dspec::t(kNames[i]);
-                    tabs_[i] = {x, 25, ui.tab_width(tn), 17};
-                    ui.tab(x, 25, 17, tn, i == page_, on_tabs_ && i == page_);
-                    x += tabs_[i].w + 6;
-                }
+            float x = 20;
+            for (int i = 0; i < tab_count_; ++i) {
+                const std::string tn = dspec::t(kNames[i]);
+                tabs_[i] = {x, 25, ui.tab_width(tn), 17};
+                ui.tab(x, 25, 17, tn, i == page_, on_tabs_ && i == page_);
+                x += tabs_[i].w + 6;
             }
         }
         if (page_ == kMods && mod_.empty() && app.vfs() && app.vfs()->mods().empty())
-            ui.text(30, 150, dspec::t("No mods are installed."), gt7 ? dspec::pal::kDim : colors::kDim);
-        const gt3r::UiRect rows_area = gt7
-            ? (sub ? gt3r::UiRect{18, 30, 604, 17 * 17 + 1} : gt3r::UiRect{18, 54, 604, 17 * 15 + 1})
-            : (sub ? gt3r::UiRect{20, 28, 600, 17 * 17 + 1} : gt3r::UiRect{20, 48, 600, 17 * 16 + 1});
+            ui.text(30, 150, dspec::t("No mods are installed."), colors::kDim);
+        const gt3r::UiRect rows_area = sub ? gt3r::UiRect{20, 28, 600, 17 * 17 + 1} : gt3r::UiRect{20, 48, 600, 17 * 16 + 1};
         rows_.render(ui, rows_area, !on_tabs_);
-        if (name_field_.active()) ui.text(24, 327, Ui::elide(std::string(dspec::tr("Type its name, then Enter: ", "Ketik namanya, lalu Enter: ")) + name_field_.text + "_", 590), gt7 ? dspec::pal::kGold : colors::kAccent);
-        else if (!message_.empty()) ui.text(24, 327, Ui::elide(message_, 590), message_bad_ ? (gt7 ? dspec::pal::kBad : colors::kBad) : (gt7 ? dspec::pal::kGood : colors::kGood));
+        if (name_field_.active()) ui.text(24, 327, Ui::elide(std::string(dspec::tr("Type its name, then Enter: ", "Ketik namanya, lalu Enter: ")) + name_field_.text + "_", 590), colors::kAccent);
+        else if (!message_.empty()) ui.text(24, 327, Ui::elide(message_, 590), message_bad_ ? colors::kBad : colors::kGood);
         std::string hint = on_tabs_ ? std::string(dspec::tr("{Left/Right}: page", "{Left/Right}: tab")) : rows_.hint();
         hint += (hint.empty() ? "" : "  ") + (sub ? std::string(dspec::tr("{Triangle}: back to ", "{Triangle}: kembali ke ")) + dspec::t(kNames[page_]) : std::string(on_tabs_ ? "" : dspec::tr("{L1} {R1}: page  ", "{L1} {R1}: tab  ")) + dspec::tr("{Triangle}: back", "{Triangle}: kembali"));
-        if (gt7) dspec::draw_footer_bar(ui, hint);
-        else ui.footer(hint);
+        ui.footer(hint);
         if (job_ && (job_->stage() == InstallJob::Stage::Reading || job_->stage() == InstallJob::Stage::Installing)) work(ui, job_->stage() == InstallJob::Stage::Reading ? dspec::tr("Reading the archive", "Membaca arsip") : dspec::tr("Installing", "Memasang"), job_->progress());
         if (dump_.running()) work(ui, std::string(dspec::tr("Saving the textures (", "Menyimpan tekstur (")) + std::to_string(dump_.saved()) + ")", dump_.progress(), dspec::tr("{Triangle}: stop", "{Triangle}: hentikan"));
         if (question_.open()) question_.render(ui);
@@ -293,12 +285,22 @@ private:
         stop_preview(app);
         page_ = page, mod_.clear(), message_.clear(), song_list_ = false, bench_results_ = false, camera_page_ = 0;
         rows_.selected = 0, rows_.scroll.first = 0;
+        gt7_scroll_y_ = gt7_scroll_target_ = 0.0f;
+        gt7_last_sel_ = -1;
+        gt7_need_scroll_ = true;
+        gt7_drag_slider_ = -1;
+        gt7_drag_list_ = false;
         on_tabs_ = keep_tabs;
         look_again_ = page == kMods || page == kDisc;
         board_back_.clear();
         if (page == kBoard && board_.state() != net::BoardQuery::State::Asking) ask_board(""); // (afresh each visit)
     }
     void back(App& app) {
+        gt7_scroll_y_ = gt7_scroll_target_ = 0.0f;
+        gt7_last_sel_ = -1;
+        gt7_need_scroll_ = true;
+        gt7_drag_slider_ = -1;
+        gt7_drag_list_ = false;
         if (page_ == kBoard && !board_.course().empty()) { // a track's times: back to every track's fastest
             ask_board("");
             board_back_ = board_track_name_; // (its row, once the times are there)
@@ -328,12 +330,20 @@ private:
     void say(std::string text, bool bad = false) { message_ = std::move(text), message_bad_ = bad; }
 
     static void work(Ui& ui, const std::string& what, float done, const char* hint = nullptr) {
-        ui.fill(0, 0, ui.width(), ui.height(), Color{0, 0, 0, 175});
+        const float W = ui.width(), H = ui.height();
+        ui.fill(0, 0, W, H, Color{0, 0, 0, 185});
         if (dspec::gt7_theme()) {
-            dspec::draw_card(ui, {170, 148, 300, 64}, true, dspec::pal::kBlue, 8.0f);
-            ui.text_center(161, what, dspec::pal::kText);
-            ui.bar(190, 182, 260, 6, done, dspec::pal::kBlue);
-            if (hint) ui.text_center(195, hint, dspec::pal::kDim);
+            SDL_Renderer* r = ui.renderer();
+            const float cw = 300.0f, ch = 70.0f;
+            const float cx = (W - cw) * 0.5f, cy = (H - ch) * 0.5f;
+            dspec::draw_aa_fill(r, cx, cy, cw, ch, 7.0f, Color{14, 18, 26, 242});
+            dspec::draw_aa_frame(r, cx, cy, cw, ch, 7.0f, false, Color{255, 255, 255, 72});
+            dspec::font_center_in(ui, gt3r::FontFace::Title, 11.0f, cx, cw, cy + 13.0f, what, Color{246, 249, 255, 255});
+            const float bx = cx + 22.0f, bw = cw - 44.0f, by = cy + 36.0f, bh = 5.0f;
+            dspec::draw_aa_fill(r, bx, by, bw, bh, 2.5f, Color{255, 255, 255, 36});
+            const float fw = std::clamp(done, 0.0f, 1.0f) * bw;
+            if (fw > 1.0f) dspec::draw_aa_fill(r, bx, by, fw, bh, 2.5f, Color{234, 38, 56, 255});
+            if (hint) dspec::font_center_in(ui, gt3r::FontFace::Body, 8.8f, cx, cw, cy + 49.0f, hint, Color{168, 178, 194, 235});
         } else {
             ui.fill_round(170, 150, 300, 60, 6, colors::kPanel);
             ui.text_center(162, what, colors::kText);
@@ -346,8 +356,8 @@ private:
         rows_.rows.clear();
         page_title_.clear();
         pages(app);
-        if (native() && page_ == kMods && mod_.empty() && app.vfs() && app.vfs()->mods().empty()) rows_.info("No mods are installed.", "");
-        if (native())
+        if ((native() || dspec::gt7_theme()) && page_ == kMods && mod_.empty() && app.vfs() && app.vfs()->mods().empty()) rows_.info("No mods are installed.", "");
+        if (native() || dspec::gt7_theme())
             for (PageRow& r : rows_.rows)
                 if (r.help.empty() && (page_ != kMods || r.kind != PageRow::Kind::Info)) r.help = settings_help(r.label);
         if (select_label_.empty()) return;
@@ -415,7 +425,7 @@ private:
                      [set, targets = std::move(rates.targets)](size_t i) { set([&](auto& n) { n.frame_rate_target = targets.at(i); }); });
 #if defined(SDL_PLATFORM_ANDROID) && !GT3R_XR
         // ([video] thermal: the frame rate stepped down as the device warms and back up as it cools; app/app_thermal.cpp)
-        rows_.choice("Thermal control", {"Automatic", "Off"}, !v.thermal, [set](size_t i) { set([&](auto& n) { n.thermal = i == 0; }); });
+        rows_.choice("Thermal control", {"Automatic", "Off"}, !v.thermal, [set](size_t i) { set([&](auto& n) { n.thermal = i == 0; }); }).tag = "ANDROID";
 #endif
         {
             // (the disc's, ours, then the active mods' HUDs: race/mod_hud.h)
@@ -1666,6 +1676,988 @@ private:
         if (job_ && asked_ && !question_.open() && job_->stage() == InstallJob::Stage::Planned) job_.reset(), asked_ = false; // (cancelled)
     }
 
+    // ---- Opsi 2: GT7 Dark Glass Split-Deck UI & Input ----
+
+    struct Gt7RowPlace {
+        UiRect card, back, fwd, track;
+        int index = -1;
+    };
+
+    struct ProfileTile {
+        std::string label;
+        std::string value;
+    };
+
+    static float gt7_row_span(const PageRow& r, bool first_row) {
+        if (r.kind == PageRow::Kind::Heading) return first_row ? 15.0f : 20.0f;
+        return 27.5f; // 24.0f card + 3.5f gap
+    }
+
+    static float gt7_row_card_h(const PageRow& r) {
+        return r.kind == PageRow::Kind::Heading ? 14.0f : 24.0f;
+    }
+
+    void gt7_ensure_selection_valid() {
+        const int n = int(rows_.rows.size());
+        if (n <= 0) {
+            rows_.selected = -1;
+            return;
+        }
+        rows_.selected = std::min(rows_.selected, n - 1);
+        if (rows_.selected < 0 || !rows_.rows[size_t(rows_.selected)].selectable()) {
+            const int was = std::max(0, rows_.selected);
+            rows_.selected = -1;
+            for (int i = was; i < n && rows_.selected < 0; ++i)
+                if (rows_.rows[size_t(i)].selectable()) rows_.selected = i;
+            for (int i = std::min(was, n) - 1; i >= 0 && rows_.selected < 0; --i)
+                if (rows_.rows[size_t(i)].selectable()) rows_.selected = i;
+        }
+    }
+
+    void gt7_move_selection(int dir) {
+        const int n = int(rows_.rows.size());
+        for (int i = rows_.selected + dir; i >= 0 && i < n; i += dir) {
+            if (rows_.rows[size_t(i)].selectable()) {
+                rows_.selected = i;
+                return;
+            }
+        }
+    }
+
+    void gt7_scroll_to_selected() {
+        if (rows_.selected < 0 || rows_.selected >= int(rows_.rows.size()) || gt7_list_rect_.h <= 1.0f) return;
+        // Keep top headings visible when on the first selectable row
+        bool is_first_sel = true;
+        for (int i = 0; i < rows_.selected; ++i)
+            if (rows_.rows[size_t(i)].selectable()) is_first_sel = false;
+        if (is_first_sel) {
+            gt7_scroll_target_ = 0.0f;
+            return;
+        }
+        float y = 0.0f;
+        for (int i = 0; i < rows_.selected; ++i) y += gt7_row_span(rows_.rows[size_t(i)], i == 0);
+        const float h = gt7_row_card_h(rows_.rows[size_t(rows_.selected)]);
+        const float pad = 16.0f;
+        if (y - pad < gt7_scroll_target_) gt7_scroll_target_ = std::max(0.0f, y - pad);
+        else if (y + h + pad > gt7_scroll_target_ + gt7_list_rect_.h)
+            gt7_scroll_target_ = std::min(gt7_scroll_max_, y + h + pad - gt7_list_rect_.h);
+    }
+
+    static std::string gt7_inspector_help(const PageRow& r) {
+        if (!r.help.empty()) return r.help;
+        if (r.label == "Menu style")
+            return dspec::tr("Switch between GT4 D-Spec 7's native HD GT7 Dark Glass theme and Classic GT4 menus.",
+                             "Beralih antara tema HD GT7 Dark Glass khas GT4 D-Spec 7 dan menu Classic GT4.");
+        if (r.label == "Language")
+            return dspec::tr("Changes interface language across GT4 D-Spec 7 native menus and settings immediately.",
+                             "Mengubah bahasa antarmuka di seluruh menu native dan pengaturan GT4 D-Spec 7 secara instan.");
+        if (r.label == "AI tire grip")
+            return dspec::tr("Replaces GT4 Arcade's hidden +20% AI tire grip bonus. 0% Fair gives equal tire grip to player and AI.",
+                             "Mengganti bonus grip ban AI +20% bawaan GT4 Arcade. 0% Fair menyamakan grip ban pemain dan AI.");
+        if (r.label == "AI pace")
+            return dspec::tr("Scales offline AI throttle, braking, and cornering pace from 75% (Easy) to 110% (Alien).",
+                             "Mengatur kecepatan gas, rem, dan tikungan AI offline dari 75% (Mudah) hingga 110% (Alien).");
+        if (r.label == "Disc")
+            return dspec::tr("Active Gran Turismo 4 disc image currently mounted by the engine.",
+                             "Image disc Gran Turismo 4 yang sedang aktif digunakan oleh engine.");
+        if (r.label == "Version" || r.label == "Made by" || r.label == "This version" || r.label == "Based on" || r.label == "Project page")
+            return dspec::tr("GT4 D-Spec 7 offline Android build information and repository links.",
+                             "Informasi build GT4 D-Spec 7 Android offline serta tautan repositori.");
+        if (r.kind == PageRow::Kind::Choice)
+            return dspec::tr("Use Left/Right or tap the arrows to cycle this option.",
+                             "Gunakan Kiri/Kanan atau ketuk panah untuk mengganti opsi ini.");
+        if (r.kind == PageRow::Kind::Slider)
+            return dspec::tr("Drag the slider bar or use Left/Right to fine-tune this value.",
+                             "Geser bilah slider atau gunakan Kiri/Kanan untuk menyetel nilai ini.");
+        if (r.kind == PageRow::Kind::Action)
+            return dspec::tr("Press Select or tap this row to open or run this action.",
+                             "Tekan Pilih atau ketuk baris ini untuk membuka atau menjalankan aksi.");
+        return dspec::tr("Read-only system status reported directly by the engine.",
+                         "Status sistem hanya-baca yang dilaporkan langsung oleh engine.");
+    }
+
+    void gt7_profile_cards(App& app, std::string& heading, std::array<ProfileTile, 4>& tiles) const {
+        const auto active_mods_count = [&]() {
+            int active = 0;
+            if (app.vfs())
+                for (const auto& m : app.vfs()->mods())
+                    if (m.active()) ++active;
+            return active;
+        };
+        switch (page_) {
+        case kDisplay: {
+            heading = dspec::tr("CURRENT DISPLAY PROFILE", "PROFIL TAMPILAN SAAT INI");
+            const settings::Video v = app.video();
+            const std::string fps_s = v.frame_rate_target == gt3r::render::FrameRateTarget::Unlimited
+                ? std::string(dspec::tr("UNLIM", "BEBAS"))
+                : std::string(gt3r::render::frame_rate_word(v.frame_rate_target));
+            const std::string scale_s = v.render_scale.has_value()
+                ? (std::to_string(int(std::lround(*v.render_scale * 100.0f))) + "%")
+                : std::string("AUTO");
+            tiles = {{
+                {dspec::tr("THEME", "TEMA"), dspec::gt7_theme() ? "GT7 DARK" : "CLASSIC"},
+                {"FPS", fps_s},
+                {dspec::tr("SCALE", "SKALA"), scale_s},
+                {"VSYNC", v.vsync ? dspec::tr("NO TEAR", "HALUS") : dspec::tr("LOW DELAY", "RESPONSIF")},
+            }};
+            break;
+        }
+        case kAudio: {
+            heading = dspec::tr("CURRENT AUDIO PROFILE", "PROFIL AUDIO SAAT INI");
+            const App::Sound s = app.sound_settings();
+            const char* interp = s.interpolation == 0 ? "PS2" : s.interpolation == 1 ? "CUBIC" : "SINC";
+            tiles = {{
+                {dspec::tr("MUSIC", "MUSIK"), std::to_string(int(std::lround(s.music * 100.0f))) + "%"},
+                {dspec::tr("EFFECTS", "EFEK"), std::to_string(int(std::lround(s.effects * 100.0f))) + "%"},
+                {dspec::tr("VOICES", "SUARA"), std::to_string(s.voices)},
+                {"INTERP", interp},
+            }};
+            break;
+        }
+        case kControls: {
+            heading = dspec::tr("CURRENT CONTROLS PROFILE", "PROFIL KONTROL SAAT INI");
+            const gt3r::TouchConfig tc = app.touch_config();
+            const char* steer = tc.steering == gt3r::TouchConfig::Steering::Tilt ? "TILT"
+                              : tc.steering == gt3r::TouchConfig::Steering::Buttons ? "BUTTONS" : "DRAG";
+            std::string p1 = app.input().device_name(0);
+            if (app.touch_ui() && p1 == "Keyboard") p1 = "TOUCH";
+            tiles = {{
+                {"PLAYER 1", dspec::to_upper_utf8(p1)},
+                {dspec::tr("STEER", "KEMUDI"), steer},
+                {dspec::tr("OPACITY", "OPASITAS"), std::to_string(int(std::lround(tc.opacity * 100.0f))) + "%"},
+                {dspec::tr("SIZE", "UKURAN"), std::to_string(int(std::lround(tc.size * 100.0f))) + "%"},
+            }};
+            break;
+        }
+        case kViews: {
+            heading = dspec::tr("CURRENT CAMERA PROFILE", "PROFIL KAMERA SAAT INI");
+            const auto cams = gt3r::race::load_custom_cameras(app.config());
+            const std::string views_v = gt3r::to_lower(app.config().get("cameras", "race_views").value_or("original"));
+            const std::string blur_v = gt3r::to_lower(app.config().get("video", "replay_trail").value_or("on"));
+            const std::string dof_v = gt3r::to_lower(app.config().get("video", "depth_of_field").value_or("high"));
+            tiles = {{
+                {dspec::tr("VIEWS", "KAMERA"), views_v == "all" ? "ALL" : "ORIG"},
+                {dspec::tr("CUSTOM", "KUSTOM"), std::to_string(cams.size())},
+                {"BLUR", blur_v == "off" ? "OFF" : blur_v == "trail" ? "TRAIL" : "SHUTTER"},
+                {"DOF", dspec::to_upper_utf8(dof_v)},
+            }};
+            break;
+        }
+        case kDisc: {
+            heading = dspec::tr("SYSTEM & AI PROFILE", "PROFIL SISTEM & AI");
+            const std::string gk = offline_ai::grip_key(app.config());
+            const std::string grip_s = gk == "0" ? "0% FAIR" : gk == "default" ? "+20% GT4" : (gk + "%");
+            const std::string pace_s = std::to_string(offline_ai::pace_percent(app.config())) + "%";
+            const std::string start_s = app.config().get("game", "start").value_or("game") == "hub" ? "HUB" : "GAME";
+            tiles = {{
+                {"AI GRIP", grip_s},
+                {"AI PACE", pace_s},
+                {dspec::tr("START IN", "MULAI DI"), start_s},
+                {dspec::tr("BUILD", "VERSI"), GT4R_VERSION},
+            }};
+            break;
+        }
+        case kMods: {
+            heading = dspec::tr("MOD MANAGER STATUS", "STATUS MANAJER MOD");
+            const int active = active_mods_count();
+            const int total = app.vfs() ? int(app.vfs()->mods().size()) : 0;
+            tiles = {{
+                {dspec::tr("ACTIVE", "AKTIF"), std::to_string(active)},
+                {"TOTAL", std::to_string(total)},
+                {dspec::tr("TEXTURES", "TEKSTUR"), app.video().texture_packs ? "MODS" : "ORIG"},
+                {dspec::tr("PRIORITY", "PRIORITAS"), dspec::tr("TOP WINS", "ATAS MENANG")},
+            }};
+            break;
+        }
+        default: {
+            heading = dspec::tr("LEADERBOARD STATUS", "STATUS PAPAN SKOR");
+            tiles = {{
+                {"DISC", (app.disc() && app.disc()->info().specii) ? "SPEC II" : "GT4"},
+                {dspec::tr("UPLOAD", "UNGGAH"), Scoreboard::enabled(app) ? "ON" : "OFF"},
+                {dspec::tr("ACTIVE MODS", "MOD AKTIF"), std::to_string(active_mods_count())},
+                {dspec::tr("BUILD", "VERSI"), GT4R_VERSION},
+            }};
+            break;
+        }
+        }
+    }
+
+    void update_gt7_split_deck(App& app, double dt, const MenuInput& m) {
+        gt7_ensure_selection_valid();
+
+        // Smooth scroll interpolation
+        if (gt7_scroll_max_ > 0.0f) {
+            gt7_scroll_target_ = std::clamp(gt7_scroll_target_, 0.0f, gt7_scroll_max_);
+            const float diff = gt7_scroll_target_ - gt7_scroll_y_;
+            if (std::fabs(diff) < 0.25f) gt7_scroll_y_ = gt7_scroll_target_;
+            else gt7_scroll_y_ += diff * std::min(1.0f, float(dt) * 16.0f);
+        } else {
+            gt7_scroll_y_ = gt7_scroll_target_ = 0.0f;
+        }
+
+        const bool sub = sub_page();
+        const auto play_sfx = [&](const char* name) {
+            if (audio::AppSound* s = app.sound()) s->menu().play(name);
+        };
+        const auto activate_selected = [&]() {
+            if (rows_.selected < 0 || rows_.selected >= int(rows_.rows.size())) return;
+            PageRow& r = rows_.rows[size_t(rows_.selected)];
+            if (!r.selectable()) return;
+            if (r.press) {
+                play_sfx("ok");
+                r.press();
+            } else if (r.change) {
+                play_sfx("cursor");
+                r.change(1);
+            }
+        };
+
+        // 1. Pointer / Touch interactions
+        for (const Pointer& a : app.pointer()) {
+            if (a.kind == Pointer::Kind::Drag) {
+                // Active slider drag
+                if (gt7_drag_slider_ >= 0 && gt7_drag_slider_ < int(rows_.rows.size())) {
+                    PageRow& sr = rows_.rows[size_t(gt7_drag_slider_)];
+                    if (sr.slide && gt7_drag_track_.w > 1.0f)
+                        sr.slide((a.x - gt7_drag_track_.x) / gt7_drag_track_.w);
+                    continue;
+                }
+                // Check if drag started on a slider track
+                if (!gt7_drag_list_) {
+                    for (const Gt7RowPlace& p : gt7_places_) {
+                        if (p.track.w > 1.0f && p.index >= 0 && p.index < int(rows_.rows.size()) && p.track.contains(a.sx, a.sy)) {
+                            PageRow& sr = rows_.rows[size_t(p.index)];
+                            if (sr.selectable() && sr.slide) {
+                                rows_.selected = p.index;
+                                gt7_last_sel_ = p.index;
+                                on_tabs_ = false;
+                                gt7_drag_slider_ = p.index;
+                                gt7_drag_track_ = p.track;
+                                sr.slide((a.x - p.track.x) / p.track.w);
+                                break;
+                            }
+                        }
+                    }
+                    if (gt7_drag_slider_ >= 0) continue;
+                }
+                // Smooth touch/mouse drag scroll inside left panel
+                if (gt7_list_rect_.w > 0.0f && gt7_list_rect_.contains(a.sx, a.sy) && gt7_scroll_max_ > 0.5f) {
+                    gt7_drag_list_ = true;
+                    if (gt7_drag_last_y_ >= 0.0f) {
+                        const float dy = a.y - gt7_drag_last_y_;
+                        if (std::fabs(dy) > 0.15f) {
+                            gt7_scroll_target_ = std::clamp(gt7_scroll_target_ - dy, 0.0f, gt7_scroll_max_);
+                            gt7_scroll_y_ = gt7_scroll_target_;
+                        }
+                    }
+                    gt7_drag_last_y_ = a.y;
+                }
+                continue;
+            }
+            if (a.kind == Pointer::Kind::DragEnd) {
+                gt7_drag_slider_ = -1;
+                gt7_drag_list_ = false;
+                gt7_drag_last_y_ = -1.0f;
+                continue;
+            }
+            if (a.kind == Pointer::Kind::Wheel && gt7_list_rect_.contains(a.x, a.y) && gt7_scroll_max_ > 0.5f) {
+                gt7_scroll_target_ = std::clamp(gt7_scroll_target_ - a.wheel * 34.0f, 0.0f, gt7_scroll_max_);
+                continue;
+            }
+            if (a.kind == Pointer::Kind::Back) {
+                play_sfx("cancel");
+                back(app);
+                return;
+            }
+            if (a.kind == Pointer::Kind::Hover && !a.finger) {
+                if (gt7_list_rect_.contains(a.x, a.y)) {
+                    for (const Gt7RowPlace& p : gt7_places_) {
+                        if (p.card.contains(a.x, a.y) && p.index >= 0 && p.index < int(rows_.rows.size()) && rows_.rows[size_t(p.index)].selectable()) {
+                            rows_.selected = p.index;
+                            gt7_last_sel_ = p.index;
+                            on_tabs_ = false;
+                            break;
+                        }
+                    }
+                }
+                continue;
+            }
+            if (a.kind != Pointer::Kind::Click) continue;
+
+            // Header pills: EN / ID toggle & N MODS shortcut
+            if (gt7_lang_btn_.w > 0.0f && gt7_lang_btn_.contains(a.x, a.y)) {
+                play_sfx("ok");
+                dspec::set_language(app, !dspec::is_id());
+                return;
+            }
+            if (gt7_mods_btn_.w > 0.0f && gt7_mods_btn_.contains(a.x, a.y)) {
+                play_sfx("cursor");
+                if (page_ == kMods && !mod_.empty()) {
+                    mod_.clear();
+                    rows_.selected = list_row_;
+                    gt7_need_scroll_ = true;
+                } else {
+                    turn_to(app, kMods);
+                }
+                return;
+            }
+
+            // Tab rail / Sub-page back button
+            if (sub) {
+                if (gt7_sub_back_btn_.w > 0.0f && gt7_sub_back_btn_.contains(a.x, a.y)) {
+                    play_sfx("cancel");
+                    back(app);
+                    return;
+                }
+            } else {
+                if (gt7_l1_btn_.w > 0.0f && gt7_l1_btn_.contains(a.x, a.y)) {
+                    play_sfx("cursor");
+                    turn_to(app, (page_ + tab_count_ - 1) % tab_count_);
+                    return;
+                }
+                if (gt7_r1_btn_.w > 0.0f && gt7_r1_btn_.contains(a.x, a.y)) {
+                    play_sfx("cursor");
+                    turn_to(app, (page_ + 1) % tab_count_);
+                    return;
+                }
+                for (int i = 0; i < tab_count_; ++i) {
+                    if (tabs_[i].w > 0.0f && tabs_[i].contains(a.x, a.y)) {
+                        play_sfx("cursor");
+                        turn_to(app, i);
+                        return;
+                    }
+                }
+            }
+
+            // Bottom dock clickable prompts
+            if (gt7_foot_back_btn_.w > 0.0f && gt7_foot_back_btn_.contains(a.x, a.y)) {
+                play_sfx("cancel");
+                back(app);
+                return;
+            }
+            if (gt7_foot_sel_btn_.w > 0.0f && gt7_foot_sel_btn_.contains(a.x, a.y)) {
+                on_tabs_ = false;
+                activate_selected();
+                return;
+            }
+            if (gt7_foot_opt_btn_.w > 0.0f && gt7_foot_opt_btn_.contains(a.x, a.y)) {
+                if (rows_.selected >= 0 && rows_.selected < int(rows_.rows.size())) {
+                    PageRow& r = rows_.rows[size_t(rows_.selected)];
+                    if (r.selectable() && r.other) {
+                        play_sfx("ok");
+                        r.other();
+                        return;
+                    }
+                }
+            }
+
+            // Row clicks inside clipped list viewport
+            if (gt7_list_rect_.contains(a.x, a.y)) {
+                for (const Gt7RowPlace& p : gt7_places_) {
+                    if (!p.card.contains(a.x, a.y) || p.index < 0 || p.index >= int(rows_.rows.size())) continue;
+                    PageRow& r = rows_.rows[size_t(p.index)];
+                    if (!r.selectable()) break;
+                    const bool was_sel = (!on_tabs_ && rows_.selected == p.index);
+                    rows_.selected = p.index;
+                    gt7_last_sel_ = p.index;
+                    on_tabs_ = false;
+                    if (p.back.w > 0.0f && p.back.contains(a.x, a.y) && r.change) {
+                        play_sfx("cursor");
+                        r.change(-1);
+                        return;
+                    }
+                    if (p.fwd.w > 0.0f && p.fwd.contains(a.x, a.y) && r.change) {
+                        play_sfx("cursor");
+                        r.change(1);
+                        return;
+                    }
+                    if (p.track.w > 1.0f && p.track.contains(a.x, a.y) && r.slide) {
+                        play_sfx("cursor");
+                        r.slide((a.x - p.track.x) / p.track.w);
+                        return;
+                    }
+                    if (!a.finger || was_sel || r.kind == PageRow::Kind::Action) {
+                        activate_selected();
+                        return;
+                    }
+                    play_sfx("cursor");
+                    return;
+                }
+            }
+        }
+
+        // 2. Gamepad / Keyboard navigation
+        if (m.pressed(PadButton::Triangle)) {
+            play_sfx("cancel");
+            back(app);
+            return;
+        }
+        if (!sub && (m.pressed(PadButton::L1) || m.pressed(PadButton::R1))) {
+            play_sfx("cursor");
+            turn_to(app, (page_ + (m.pressed(PadButton::R1) ? 1 : tab_count_ - 1)) % tab_count_);
+            return;
+        }
+        if (on_tabs_) {
+            if (const int h = m.horizontal()) {
+                play_sfx("cursor");
+                turn_to(app, (page_ + h + tab_count_) % tab_count_, true);
+                return;
+            }
+            if (m.vertical() > 0 || m.pressed(PadButton::Cross)) {
+                play_sfx("cursor");
+                on_tabs_ = false;
+            }
+            return;
+        }
+        if (const int v = m.vertical()) {
+            const int before = rows_.selected;
+            gt7_move_selection(v);
+            if (rows_.selected == before && v < 0 && !sub) {
+                play_sfx("cursor");
+                on_tabs_ = true;
+            } else if (rows_.selected != before) {
+                play_sfx("cursor");
+                gt7_need_scroll_ = true;
+            }
+        } else if (rows_.selected >= 0 && rows_.selected < int(rows_.rows.size())) {
+            PageRow& r = rows_.rows[size_t(rows_.selected)];
+            if (r.change && m.horizontal()) {
+                play_sfx("cursor");
+                r.change(m.horizontal());
+            } else if (m.pressed(PadButton::Cross)) {
+                activate_selected();
+            } else if (r.other && m.pressed(PadButton::Square)) {
+                play_sfx("ok");
+                r.other();
+            }
+        }
+
+        if (gt7_need_scroll_ || rows_.selected != gt7_last_sel_) {
+            gt7_scroll_to_selected();
+            gt7_last_sel_ = rows_.selected;
+            gt7_need_scroll_ = false;
+        }
+    }
+
+    void render_gt7_split_deck(App& app, Ui& ui) {
+        gt7_ensure_selection_valid();
+        SDL_Renderer* r = ui.renderer();
+        const float W = ui.width(), H = ui.height();
+        const UiRect& S = ui.safe();
+        const bool sub = sub_page();
+
+        gt7_places_.clear();
+        gt7_lang_btn_ = {};
+        gt7_mods_btn_ = {};
+        gt7_l1_btn_ = {};
+        gt7_r1_btn_ = {};
+        gt7_sub_back_btn_ = {};
+        gt7_foot_sel_btn_ = {};
+        gt7_foot_opt_btn_ = {};
+        gt7_foot_back_btn_ = {};
+        for (UiRect& t : tabs_) t = {};
+
+        // 1. Moody Paddock Garage Backdrop + Obsidian Gradient Vignette (matches Photo 1)
+        dspec::draw_paddock_backdrop(r, W, H, 146);
+
+        // Outer margins (full-widescreen aware, respecting display cutout ui.safe())
+        const float margin_x = std::max(14.0f, W * 0.022f);
+        const float gx0 = S.x + margin_x;
+        const float gx1 = S.right() - margin_x;
+        const float gw = std::max(320.0f, gx1 - gx0);
+
+        // ------------------------------------------------------------------------
+        // 2. Top Frosted-Glass Header Bar (Photos 1, 2, 4)
+        // ------------------------------------------------------------------------
+        const UiRect hdr{gx0, 8.0f, gw, 30.0f};
+        dspec::draw_aa_fill(r, hdr.x, hdr.y, hdr.w, hdr.h, 6.0f, Color{13, 17, 24, 218});
+        dspec::draw_grad_v(r, hdr.x + 6.0f, hdr.y + 1.0f, hdr.w - 12.0f, 12.0f, Color{255, 255, 255, 14}, Color{255, 255, 255, 0});
+        dspec::draw_aa_frame(r, hdr.x, hdr.y, hdr.w, hdr.h, 6.0f, false, Color{255, 255, 255, 48});
+
+        // Left: Horizontal GT4 D-SPEC 7 motorsport badge + hairline divider + SETTINGS title
+        const float badge_h = 20.5f;
+        const float badge_x = hdr.x + 12.0f;
+        const float badge_y = hdr.y + (hdr.h - badge_h) * 0.5f;
+        const float badge_w = dspec::draw_settings_badge(r, badge_x, badge_y, badge_h);
+        const float div_x = badge_x + (badge_w > 1.0f ? badge_w + 10.0f : 0.0f);
+        if (badge_w > 1.0f) {
+            ui.fill(div_x, hdr.y + 7.5f, 1.0f, hdr.h - 15.0f, Color{255, 255, 255, 58});
+        }
+
+        // Right clickable status pills (Photo 4): [Globe EN / ID]  [Layers N MODS]
+        int active_mods = 0;
+        if (app.vfs())
+            for (const auto& m : app.vfs()->mods())
+                if (m.active()) ++active_mods;
+        const std::string mods_txt = std::to_string(active_mods) + (dspec::is_id() ? " MOD" : " MODS");
+        const std::string lang_txt = "EN / ID";
+        constexpr float pill_h = 17.5f;
+        const float pill_y = hdr.y + (hdr.h - pill_h) * 0.5f;
+        constexpr float pill_ico = 9.5f;
+        const float mods_tw = dspec::font_width(gt3r::FontFace::Title, 8.8f, mods_txt);
+        const float mods_pw = std::max(58.0f, 10.0f + pill_ico + 5.0f + mods_tw + 10.0f);
+        const float lang_tw = dspec::font_width(gt3r::FontFace::Title, 8.8f, lang_txt);
+        const float lang_pw = std::max(56.0f, 10.0f + pill_ico + 5.0f + lang_tw + 10.0f);
+
+        float pill_right = hdr.right() - 10.0f;
+        gt7_mods_btn_ = {pill_right - mods_pw, pill_y, mods_pw, pill_h};
+        pill_right = gt7_mods_btn_.x - 7.0f;
+        gt7_lang_btn_ = {pill_right - lang_pw, pill_y, lang_pw, pill_h};
+
+        const auto draw_header_pill = [&](const UiRect& pr, int col, int row, const std::string& label, bool highlight) {
+            dspec::draw_aa_fill(r, pr.x, pr.y, pr.w, pr.h, pr.h * 0.5f,
+                                highlight ? Color{36, 44, 58, 212} : Color{22, 28, 38, 178});
+            dspec::draw_aa_frame(r, pr.x, pr.y, pr.w, pr.h, pr.h * 0.5f, false,
+                                 highlight ? Color{255, 255, 255, 118} : Color{255, 255, 255, 66});
+            const float cw = pill_ico + 4.5f + dspec::font_width(gt3r::FontFace::Title, 8.8f, label);
+            const float cx = pr.x + (pr.w - cw) * 0.5f;
+            dspec::draw_atlas_icon(r, col, row, SDL_FRect{cx, pr.y + (pr.h - pill_ico) * 0.5f, pill_ico, pill_ico},
+                                   Color{226, 234, 246, 242});
+            dspec::font_draw(ui, gt3r::FontFace::Title, 8.8f, cx + pill_ico + 4.5f,
+                             pr.y + (pr.h - dspec::font_cap(gt3r::FontFace::Title, 8.8f)) * 0.5f,
+                             label, Color{242, 246, 252, 248});
+            ui.touch_first(pr);
+        };
+        draw_header_pill(gt7_lang_btn_, 14, 3, lang_txt, false);
+        draw_header_pill(gt7_mods_btn_, 12, 2, mods_txt, page_ == kMods);
+
+        // Header title text (clipped safely before right pills)
+        const float title_x = div_x + 10.0f;
+        const float title_max_w = std::max(60.0f, gt7_lang_btn_.x - title_x - 12.0f);
+        const std::string hdr_title = sub
+            ? (dspec::to_upper_utf8(dspec::t("SETTINGS")) + "  >  " + dspec::to_upper_utf8(dspec::t(page_title_)))
+            : dspec::to_upper_utf8(dspec::t("SETTINGS"));
+        dspec::font_draw(ui, gt3r::FontFace::Title, 12.4f, title_x,
+                         hdr.y + (hdr.h - dspec::font_cap(gt3r::FontFace::Title, 12.4f)) * 0.5f,
+                         dspec::font_clip(gt3r::FontFace::Title, 12.4f, hdr_title, title_max_w),
+                         Color{248, 250, 255, 255});
+
+        // ------------------------------------------------------------------------
+        // 3. Horizontal Category Tab Rail (Photos 1, 4, 5)
+        // ------------------------------------------------------------------------
+        const float rail_inset = 10.0f;
+        const UiRect rail{gx0 + rail_inset, hdr.bottom() + 6.0f, gw - rail_inset * 2.0f, 23.0f};
+        dspec::draw_aa_fill(r, rail.x, rail.y, rail.w, rail.h, 5.5f, Color{12, 16, 23, 212});
+        dspec::draw_grad_v(r, rail.x + 6.0f, rail.y + 1.0f, rail.w - 12.0f, 8.0f, Color{255, 255, 255, 10}, Color{255, 255, 255, 0});
+        dspec::draw_aa_frame(r, rail.x, rail.y, rail.w, rail.h, 5.5f, false, Color{255, 255, 255, 42});
+
+        if (sub) {
+            const std::string back_lbl = "< " + dspec::to_upper_utf8(dspec::tr("BACK TO ", "KEMBALI KE ")) + dspec::to_upper_utf8(dspec::t(kNames[page_]));
+            const float bw = std::max(78.0f, dspec::font_width(gt3r::FontFace::Title, 8.6f, back_lbl) + 18.0f);
+            gt7_sub_back_btn_ = {rail.x + 6.0f, rail.y + 3.0f, bw, rail.h - 6.0f};
+            dspec::draw_aa_fill(r, gt7_sub_back_btn_.x, gt7_sub_back_btn_.y, gt7_sub_back_btn_.w, gt7_sub_back_btn_.h, 4.0f, Color{26, 32, 44, 195});
+            dspec::draw_aa_frame(r, gt7_sub_back_btn_.x, gt7_sub_back_btn_.y, gt7_sub_back_btn_.w, gt7_sub_back_btn_.h, 4.0f, false, Color{255, 255, 255, 72});
+            dspec::font_center_in(ui, gt3r::FontFace::Title, 8.6f, gt7_sub_back_btn_.x, gt7_sub_back_btn_.w,
+                                  gt7_sub_back_btn_.y + (gt7_sub_back_btn_.h - dspec::font_cap(gt3r::FontFace::Title, 8.6f)) * 0.5f,
+                                  back_lbl, Color{242, 246, 254, 248});
+            ui.touch_first(gt7_sub_back_btn_);
+            const float stx = gt7_sub_back_btn_.right() + 12.0f;
+            dspec::font_draw(ui, gt3r::FontFace::Title, 9.4f, stx,
+                             rail.y + (rail.h - dspec::font_cap(gt3r::FontFace::Title, 9.4f)) * 0.5f,
+                             dspec::font_clip(gt3r::FontFace::Title, 9.4f, dspec::to_upper_utf8(dspec::t(page_title_)), std::max(60.0f, rail.right() - stx - 10.0f)),
+                             Color{246, 249, 255, 255});
+        } else {
+            // Measure all uppercase tabs + L1/R1 keycaps and center cleanly inside rail
+            constexpr float key_w = 18.0f, key_h = 11.5f;
+            float tab_em = 9.4f;
+            float tab_pad = 13.0f;
+            float tab_gap = 6.0f;
+            std::vector<std::string> labels(static_cast<size_t>(tab_count_));
+            std::vector<float> tws(static_cast<size_t>(tab_count_));
+            auto measure = [&]() -> float {
+                float sum = key_w * 2.0f + 16.0f;
+                for (int i = 0; i < tab_count_; ++i) {
+                    labels[size_t(i)] = dspec::to_upper_utf8(dspec::t(kNames[i]));
+                    tws[size_t(i)] = std::ceil(dspec::font_width(gt3r::FontFace::Title, tab_em, labels[size_t(i)])) + tab_pad * 2.0f;
+                    sum += tws[size_t(i)] + (i + 1 < tab_count_ ? tab_gap : 0.0f);
+                }
+                return sum;
+            };
+            float total_w = measure();
+            if (total_w > rail.w - 16.0f) {
+                tab_em = 8.4f;
+                tab_pad = 8.0f;
+                tab_gap = 3.0f;
+                total_w = measure();
+            }
+            const float shrink = (total_w > rail.w - 12.0f) ? ((rail.w - 12.0f) / total_w) : 1.0f;
+            float x = rail.x + (rail.w - total_w * shrink) * 0.5f;
+
+            // [L1] outline keycap (Photo 5)
+            const float ky = rail.y + (rail.h - key_h) * 0.5f;
+            gt7_l1_btn_ = {x - 3.0f, rail.y + 1.0f, key_w + 6.0f, rail.h - 2.0f};
+            dspec::draw_aa_frame(r, x, ky, key_w, key_h, 3.0f, false, Color{255, 255, 255, 118});
+            dspec::font_center_in(ui, gt3r::FontFace::Title, 7.0f, x, key_w,
+                                  ky + (key_h - dspec::font_cap(gt3r::FontFace::Title, 7.0f)) * 0.5f,
+                                  "L1", Color{198, 208, 222, 236});
+            ui.touch_first(gt7_l1_btn_);
+            x += (key_w + 8.0f) * shrink;
+
+            for (int i = 0; i < tab_count_; ++i) {
+                const float w = std::floor(tws[size_t(i)] * shrink);
+                tabs_[i] = {x, rail.y, w, rail.h};
+                const bool active = (i == page_);
+                if (active) {
+                    // Subtle upward crimson glow + crisp crimson bottom underline bar flush to rail bottom (Photo 5!)
+                    dspec::draw_grad_v(r, x + 2.0f, rail.bottom() - 12.0f, std::max(1.0f, w - 4.0f), 10.0f,
+                                       Color{232, 36, 54, 0}, Color{232, 36, 54, 48});
+                    ui.fill(x + 2.0f, rail.bottom() - 2.2f, std::max(1.0f, w - 4.0f), 2.2f, Color{234, 38, 56, 255});
+                    if (on_tabs_) {
+                        dspec::draw_aa_frame(r, x + 1.0f, rail.y + 2.0f, std::max(2.0f, w - 2.0f), rail.h - 4.5f, 3.5f, false, Color{246, 249, 255, 175});
+                    }
+                }
+                const Color tc = active ? Color{250, 252, 255, 255} : Color{156, 166, 182, 228};
+                dspec::font_center_in(ui, gt3r::FontFace::Title, tab_em, x, w,
+                                      rail.y + (rail.h - dspec::font_cap(gt3r::FontFace::Title, tab_em)) * 0.5f,
+                                      dspec::font_clip(gt3r::FontFace::Title, tab_em, labels[size_t(i)], std::max(16.0f, w - 4.0f)),
+                                      tc);
+                ui.touch_first(tabs_[i]);
+                x += w + (i + 1 < tab_count_ ? tab_gap * shrink : 0.0f);
+            }
+
+            // [R1] outline keycap (Photo 4 & 5)
+            x += 8.0f * shrink;
+            gt7_r1_btn_ = {x - 3.0f, rail.y + 1.0f, key_w + 6.0f, rail.h - 2.0f};
+            dspec::draw_aa_frame(r, x, ky, key_w, key_h, 3.0f, false, Color{255, 255, 255, 118});
+            dspec::font_center_in(ui, gt3r::FontFace::Title, 7.0f, x, key_w,
+                                  ky + (key_h - dspec::font_cap(gt3r::FontFace::Title, 7.0f)) * 0.5f,
+                                  "R1", Color{198, 208, 222, 236});
+            ui.touch_first(gt7_r1_btn_);
+        }
+
+        // ------------------------------------------------------------------------
+        // 4. Main Split-Deck Body (Left 67.5% Settings List | Right 32.5% Context Inspector)
+        // ------------------------------------------------------------------------
+        constexpr float foot_h = 25.0f;
+        const float body_y = rail.bottom() + 8.0f;
+        const float body_h = std::max(140.0f, (H - foot_h - 8.0f) - body_y);
+        const float col_gap = 10.0f;
+        const float left_w = std::floor((gw - col_gap) * 0.675f);
+        const float right_w = gw - col_gap - left_w;
+        const UiRect lp{gx0, body_y, left_w, body_h};
+        const UiRect rp{gx0 + left_w + col_gap, body_y, right_w, body_h};
+
+        // --- 4A. Left Panel: Frosted-Glass Settings List (Photos 1 & 3) ---
+        dspec::draw_aa_fill(r, lp.x, lp.y, lp.w, lp.h, 6.5f, Color{12, 16, 23, 206});
+        dspec::draw_aa_frame(r, lp.x, lp.y, lp.w, lp.h, 6.5f, false, Color{255, 255, 255, 44});
+
+        const float sb_w = 2.4f;
+        const float list_pad_l = 10.0f, list_pad_r = 12.0f, list_pad_v = 8.0f;
+        gt7_list_rect_ = {lp.x + list_pad_l, lp.y + list_pad_v, lp.w - list_pad_l - list_pad_r, lp.h - list_pad_v * 2.0f};
+
+        // Compute total virtual content height
+        float content_h = 0.0f;
+        for (size_t i = 0; i < rows_.rows.size(); ++i)
+            content_h += gt7_row_span(rows_.rows[i], i == 0);
+        gt7_scroll_max_ = std::max(0.0f, content_h - gt7_list_rect_.h);
+        gt7_scroll_target_ = std::clamp(gt7_scroll_target_, 0.0f, gt7_scroll_max_);
+        gt7_scroll_y_ = std::clamp(gt7_scroll_y_, 0.0f, gt7_scroll_max_);
+
+        // Strictly clip rendered rows to left panel viewport
+        SDL_Rect prev_clip{};
+        const bool had_clip = SDL_GetRenderClipRect(r, &prev_clip) && prev_clip.w > 0;
+        const SDL_Rect clip_rc{
+            int(std::floor(gt7_list_rect_.x - 2.0f)),
+            int(std::floor(gt7_list_rect_.y - 1.0f)),
+            int(std::ceil(gt7_list_rect_.w + 4.0f)),
+            int(std::ceil(gt7_list_rect_.h + 2.0f)),
+        };
+        SDL_SetRenderClipRect(r, &clip_rc);
+
+        float cur_y = gt7_list_rect_.y - gt7_scroll_y_;
+        for (size_t i = 0; i < rows_.rows.size(); ++i) {
+            const PageRow& row = rows_.rows[i];
+            const float span = gt7_row_span(row, i == 0);
+            const float card_h = gt7_row_card_h(row);
+            const float top_off = (row.kind == PageRow::Kind::Heading && i > 0) ? 5.0f : 0.0f;
+            const UiRect cr{gt7_list_rect_.x, cur_y + top_off, gt7_list_rect_.w, card_h};
+            cur_y += span;
+
+            if (cr.bottom() < gt7_list_rect_.y - 4.0f || cr.y > gt7_list_rect_.bottom() + 4.0f) continue;
+
+            if (row.kind == PageRow::Kind::Heading) {
+                const std::string htxt = dspec::to_upper_utf8(dspec::t(row.label));
+                dspec::font_draw(ui, gt3r::FontFace::Title, 8.4f, cr.x + 2.0f,
+                                 cr.y + (cr.h - dspec::font_cap(gt3r::FontFace::Title, 8.4f)) * 0.5f,
+                                 dspec::font_clip(gt3r::FontFace::Title, 8.4f, htxt, cr.w - 4.0f),
+                                 Color{164, 174, 190, 232});
+                continue;
+            }
+
+            const bool is_sel = (!on_tabs_ && int(i) == rows_.selected);
+            const bool is_info = (row.kind == PageRow::Kind::Info);
+
+            // Row card container (Photos 1 & 3)
+            if (is_sel) {
+                dspec::draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.5f, Color{56, 64, 78, 214});
+                dspec::draw_grad_v(r, cr.x + 4.0f, cr.y + 1.0f, cr.w - 8.0f, cr.h * 0.55f,
+                                   Color{255, 255, 255, 26}, Color{255, 255, 255, 0});
+                // Vivid crimson left vertical accent strip + soft rightward glow (Photo 1!)
+                dspec::draw_aa_fill(r, cr.x + 0.8f, cr.y + 1.4f, 2.8f, cr.h - 2.8f, 1.4f, Color{234, 38, 56, 255});
+                dspec::draw_grad_h(r, cr.x + 3.4f, cr.y + 1.8f, 20.0f, cr.h - 3.6f,
+                                   Color{234, 38, 56, 52}, Color{234, 38, 56, 0});
+                dspec::draw_aa_frame(r, cr.x, cr.y, cr.w, cr.h, 4.5f, false, Color{246, 249, 255, 224});
+            } else if (is_info) {
+                dspec::draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.5f, Color{16, 20, 28, 138});
+                dspec::draw_aa_frame(r, cr.x, cr.y, cr.w, cr.h, 4.5f, false, Color{255, 255, 255, 20});
+            } else {
+                dspec::draw_aa_fill(r, cr.x, cr.y, cr.w, cr.h, 4.5f, Color{26, 31, 41, 168});
+                dspec::draw_aa_frame(r, cr.x, cr.y, cr.w, cr.h, 4.5f, false, Color{255, 255, 255, 32});
+            }
+
+            const Color lbl_col = !row.enabled ? Color{112, 122, 138, 190}
+                                : is_sel ? Color{252, 253, 255, 255}
+                                : is_info ? Color{166, 176, 192, 230}
+                                : Color{226, 232, 242, 244};
+            const Color val_col = row.bad ? Color{245, 96, 98, 255}
+                                : !row.enabled ? Color{112, 122, 138, 190}
+                                : is_sel ? Color{252, 253, 255, 255}
+                                : Color{228, 234, 244, 244};
+
+            const std::string lbl = dspec::t(row.label);
+            const std::string val = dspec::t(row.value);
+            const float ty_lbl = cr.y + (cr.h - dspec::font_cap(gt3r::FontFace::Body, 9.8f)) * 0.5f;
+            const float ty_val = cr.y + (cr.h - dspec::font_cap(gt3r::FontFace::Body, 9.6f)) * 0.5f;
+
+            // Clip hitbox to visible viewport
+            const float hy0 = std::max(cr.y, gt7_list_rect_.y);
+            const float hy1 = std::min(cr.bottom(), gt7_list_rect_.bottom());
+            Gt7RowPlace place{};
+            place.index = int(i);
+            if (hy1 > hy0 + 4.0f) place.card = {cr.x, hy0, cr.w, hy1 - hy0};
+
+            const float right_zone_x = cr.x + cr.w * 0.45f;
+            const float max_lbl_w = std::max(50.0f, (row.value.empty() && row.kind == PageRow::Kind::Info ? (cr.w - 20.0f) : (right_zone_x - cr.x - 16.0f)));
+            dspec::font_draw(ui, gt3r::FontFace::Body, 9.8f, cr.x + 10.0f, ty_lbl,
+                             dspec::font_clip(gt3r::FontFace::Body, 9.8f, lbl, max_lbl_w), lbl_col);
+
+            if (row.kind == PageRow::Kind::Choice) {
+                const bool can_step = row.enabled && row.change;
+                constexpr float ch_sz = 8.5f;
+                const float ch_y = cr.y + (cr.h - ch_sz) * 0.5f;
+                const float back_x = right_zone_x;
+                const float fwd_x = cr.right() - 10.0f - ch_sz;
+                const Color ch_col = can_step ? (is_sel ? Color{240, 244, 252, 245} : Color{166, 176, 192, 215})
+                                              : Color{112, 122, 138, 120};
+                if (can_step) {
+                    dspec::draw_atlas_icon(r, 14, 2, SDL_FRect{back_x, ch_y, ch_sz, ch_sz}, ch_col);
+                    dspec::draw_atlas_icon(r, 15, 2, SDL_FRect{fwd_x, ch_y, ch_sz, ch_sz}, ch_col);
+                    if (place.card.h > 0.0f) {
+                        place.back = {back_x - 8.0f, place.card.y, ch_sz + 18.0f, place.card.h};
+                        place.fwd = {fwd_x - 10.0f, place.card.y, ch_sz + 18.0f, place.card.h};
+                    }
+                }
+                // Optional tag micro-pill (e.g. ANDROID / AFTER A RESTART — Photo 3!)
+                float val_right = can_step ? (fwd_x - 6.0f) : (cr.right() - 10.0f);
+                if (!row.tag.empty()) {
+                    const std::string tag_u = dspec::to_upper_utf8(dspec::t(row.tag));
+                    const std::string tag_clip = dspec::font_clip(gt3r::FontFace::Title, 6.8f, tag_u, 76.0f);
+                    const float tag_w = std::ceil(dspec::font_width(gt3r::FontFace::Title, 6.8f, tag_clip)) + 10.0f;
+                    const float tag_h = 12.0f;
+                    const float tag_x = val_right - tag_w;
+                    const float tag_y = cr.y + (cr.h - tag_h) * 0.5f;
+                    dspec::draw_aa_fill(r, tag_x, tag_y, tag_w, tag_h, 3.0f, Color{16, 20, 28, 185});
+                    dspec::draw_aa_frame(r, tag_x, tag_y, tag_w, tag_h, 3.0f, false, Color{255, 255, 255, 68});
+                    dspec::font_center_in(ui, gt3r::FontFace::Title, 6.8f, tag_x, tag_w,
+                                          tag_y + (tag_h - dspec::font_cap(gt3r::FontFace::Title, 6.8f)) * 0.5f,
+                                          tag_clip, Color{186, 196, 212, 232});
+                    val_right = tag_x - 6.0f;
+                }
+                const float val_left = back_x + ch_sz + 6.0f;
+                const float val_w = std::max(24.0f, val_right - val_left);
+                dspec::font_center_in(ui, gt3r::FontFace::Body, 9.6f, val_left, val_w, ty_val,
+                                      dspec::font_clip(gt3r::FontFace::Body, 9.6f, val, val_w), val_col);
+            } else if (row.kind == PageRow::Kind::Slider) {
+                // Right-aligned value text + sleek track with crimson vertical pill thumb (Photo 1!)
+                const std::string vclip = dspec::font_clip(gt3r::FontFace::Title, 9.4f, val, 78.0f);
+                const float vw = std::ceil(dspec::font_width(gt3r::FontFace::Title, 9.4f, vclip));
+                dspec::font_right(ui, gt3r::FontFace::Title, 9.4f, cr.right() - 10.0f,
+                                  cr.y + (cr.h - dspec::font_cap(gt3r::FontFace::Title, 9.4f)) * 0.5f,
+                                  vclip, val_col);
+                const float tx = right_zone_x;
+                const float tw = std::max(36.0f, (cr.right() - 10.0f - vw - 10.0f) - tx);
+                constexpr float th = 2.8f;
+                const float ty = cr.y + (cr.h - th) * 0.5f;
+                dspec::draw_aa_fill(r, tx, ty, tw, th, 1.4f, Color{255, 255, 255, 44});
+                const float frac = std::clamp(row.fraction, 0.0f, 1.0f);
+                const float fw = tw * frac;
+                if (fw > 1.0f) dspec::draw_aa_fill(r, tx, ty, fw, th, 1.4f, Color{220, 228, 240, 236});
+                // Crimson rounded vertical pill thumb
+                const float thumb_w = 3.4f, thumb_h = 9.5f;
+                const float thumb_x = tx + fw - thumb_w * 0.5f;
+                const float thumb_y = cr.y + (cr.h - thumb_h) * 0.5f;
+                dspec::draw_aa_fill(r, thumb_x, thumb_y, thumb_w, thumb_h, 1.6f, Color{234, 38, 56, 255});
+                if (place.card.h > 0.0f) place.track = {tx, place.card.y, tw, place.card.h};
+            } else if (row.kind == PageRow::Kind::Action) {
+                constexpr float ch_sz = 8.5f;
+                const float fwd_x = cr.right() - 10.0f - ch_sz;
+                dspec::draw_atlas_icon(r, 15, 2, SDL_FRect{fwd_x, cr.y + (cr.h - ch_sz) * 0.5f, ch_sz, ch_sz},
+                                       is_sel ? Color{246, 249, 255, 248} : Color{168, 178, 194, 215});
+                if (!val.empty()) {
+                    const float vw_max = std::max(24.0f, fwd_x - right_zone_x - 6.0f);
+                    dspec::font_right(ui, gt3r::FontFace::Body, 9.4f, fwd_x - 6.0f, ty_val,
+                                      dspec::font_clip(gt3r::FontFace::Body, 9.4f, val, vw_max),
+                                      row.bad ? Color{245, 96, 98, 255} : Color{184, 194, 210, 235});
+                }
+            } else if (!val.empty()) {
+                const float vw_max = std::max(24.0f, cr.right() - 10.0f - right_zone_x);
+                dspec::font_right(ui, gt3r::FontFace::Body, 9.2f, cr.right() - 10.0f, ty_val,
+                                  dspec::font_clip(gt3r::FontFace::Body, 9.2f, val, vw_max), val_col);
+            }
+
+            if (place.card.h > 0.0f) {
+                gt7_places_.push_back(place);
+                if (row.selectable()) ui.touch_first(place.card);
+            }
+        }
+
+        SDL_SetRenderClipRect(r, had_clip ? &prev_clip : nullptr);
+
+        // Slim right vertical scrollbar (Photo 1)
+        const float sb_x = lp.right() - 6.5f;
+        dspec::draw_aa_fill(r, sb_x, gt7_list_rect_.y, sb_w, gt7_list_rect_.h, 1.2f, Color{255, 255, 255, 22});
+        if (gt7_scroll_max_ > 0.5f && content_h > 1.0f) {
+            const float vis_frac = std::clamp(gt7_list_rect_.h / content_h, 0.14f, 1.0f);
+            const float thumb_h = std::max(18.0f, gt7_list_rect_.h * vis_frac);
+            const float ratio = std::clamp(gt7_scroll_y_ / gt7_scroll_max_, 0.0f, 1.0f);
+            const float thumb_y = gt7_list_rect_.y + (gt7_list_rect_.h - thumb_h) * ratio;
+            dspec::draw_aa_fill(r, sb_x, thumb_y, sb_w, thumb_h, 1.2f, Color{216, 226, 240, 175});
+        } else {
+            dspec::draw_aa_fill(r, sb_x, gt7_list_rect_.y, sb_w, gt7_list_rect_.h, 1.2f, Color{168, 180, 200, 90});
+        }
+
+        // --- 4B. Right Panel: CONTEXT INSPECTOR + 2x2 Profile Telemetry (Photos 1, 3, 4) ---
+        dspec::draw_aa_fill(r, rp.x, rp.y, rp.w, rp.h, 6.5f, Color{12, 16, 23, 210});
+        dspec::draw_aa_frame(r, rp.x, rp.y, rp.w, rp.h, 6.5f, false, Color{255, 255, 255, 44});
+
+        // Inspector Header Strip (Photo 4)
+        constexpr float insp_hdr_h = 25.0f;
+        dspec::draw_grad_v(r, rp.x + 4.0f, rp.y + 1.0f, rp.w - 8.0f, insp_hdr_h - 1.0f,
+                           Color{255, 255, 255, 18}, Color{255, 255, 255, 6});
+        ui.fill(rp.x + 1.0f, rp.y + insp_hdr_h, rp.w - 2.0f, 1.0f, Color{255, 255, 255, 34});
+        constexpr float doc_sz = 10.5f;
+        dspec::draw_atlas_icon(r, 13, 2, SDL_FRect{rp.x + 11.0f, rp.y + (insp_hdr_h - doc_sz) * 0.5f, doc_sz, doc_sz},
+                               Color{226, 234, 246, 240});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 9.8f, rp.x + 11.0f + doc_sz + 6.0f,
+                         rp.y + (insp_hdr_h - dspec::font_cap(gt3r::FontFace::Title, 9.8f)) * 0.5f,
+                         dspec::tr("CONTEXT INSPECTOR", "INSPEKTOR KONTEKS"), Color{246, 249, 255, 252});
+
+        // Bottom 2x2 Profile Grid Geometry
+        constexpr float prof_h = 98.0f;
+        const float prof_top = rp.bottom() - prof_h;
+        ui.fill(rp.x + 10.0f, prof_top, rp.w - 20.0f, 1.0f, Color{255, 255, 255, 30});
+
+        // Upper Description Block
+        const float desc_x = rp.x + 11.0f;
+        const float desc_w = rp.w - 22.0f;
+        float dy = rp.y + insp_hdr_h + 10.0f;
+        const PageRow* sel = (rows_.selected >= 0 && rows_.selected < int(rows_.rows.size())) ? &rows_.rows[size_t(rows_.selected)] : nullptr;
+        const std::string opt_title = sel ? dspec::to_upper_utf8(dspec::t(sel->label)) : dspec::to_upper_utf8(dspec::t(kNames[page_]));
+        dspec::font_draw(ui, gt3r::FontFace::Title, 10.4f, desc_x, dy,
+                         dspec::font_clip(gt3r::FontFace::Title, 10.4f, opt_title, desc_w), Color{250, 252, 255, 255});
+        dy += dspec::font_cap(gt3r::FontFace::Title, 10.4f) + 7.0f;
+
+        const std::string help_s = sel ? gt7_inspector_help(*sel)
+                                       : std::string(dspec::tr("Select an option on the left to inspect or adjust its configuration.",
+                                                               "Pilih pengaturan di sebelah kiri untuk melihat detail atau mengubahnya."));
+        const float max_desc_y = prof_top - (name_field_.active() || !message_.empty() ? 24.0f : 8.0f);
+        for (const std::string& line : dspec::font_wrap(gt3r::FontFace::Body, 8.8f, help_s, desc_w)) {
+            if (dy + 10.0f > max_desc_y) break;
+            dspec::font_draw(ui, gt3r::FontFace::Body, 8.8f, desc_x, dy, line, Color{202, 212, 226, 238});
+            dy += 11.5f;
+        }
+        if (sel && !sel->tag.empty() && dy + 13.0f <= max_desc_y) {
+            dy += 3.0f;
+            dspec::font_draw(ui, gt3r::FontFace::Title, 7.6f, desc_x, dy,
+                             dspec::font_clip(gt3r::FontFace::Title, 7.6f,
+                                              std::string(dspec::tr("NOTE: ", "CATATAN: ")) + dspec::to_upper_utf8(dspec::t(sel->tag)), desc_w),
+                             Color{238, 178, 92, 240});
+        }
+        if (name_field_.active()) {
+            const std::string nf = std::string(dspec::tr("Name: ", "Nama: ")) + name_field_.text + "_";
+            dspec::font_draw(ui, gt3r::FontFace::Body, 8.6f, desc_x, prof_top - 16.0f,
+                             dspec::font_clip(gt3r::FontFace::Body, 8.6f, nf, desc_w), dspec::pal::kGold);
+        } else if (!message_.empty()) {
+            dspec::font_draw(ui, gt3r::FontFace::Body, 8.4f, desc_x, prof_top - 16.0f,
+                             dspec::font_clip(gt3r::FontFace::Body, 8.4f, message_, desc_w),
+                             message_bad_ ? dspec::pal::kBad : dspec::pal::kGood);
+        }
+
+        // Bottom 2x2 Profile Telemetry Cards (Photos 1 & 3)
+        std::string prof_heading;
+        std::array<ProfileTile, 4> tiles;
+        gt7_profile_cards(app, prof_heading, tiles);
+        dspec::font_draw(ui, gt3r::FontFace::Title, 8.0f, desc_x, prof_top + 8.0f,
+                         dspec::font_clip(gt3r::FontFace::Title, 8.0f, prof_heading, desc_w), Color{164, 174, 190, 232});
+
+        const float grid_y = prof_top + 22.0f;
+        const float grid_gap = 5.0f;
+        const float cell_w = (desc_w - grid_gap) * 0.5f;
+        const float cell_h = (rp.bottom() - 10.0f - grid_y - grid_gap) * 0.5f;
+        for (int k = 0; k < 4; ++k) {
+            const int col = k % 2;
+            const int row = k / 2;
+            const UiRect tc{desc_x + float(col) * (cell_w + grid_gap), grid_y + float(row) * (cell_h + grid_gap), cell_w, cell_h};
+            dspec::draw_aa_fill(r, tc.x, tc.y, tc.w, tc.h, 4.5f, Color{25, 31, 41, 172});
+            dspec::draw_aa_frame(r, tc.x, tc.y, tc.w, tc.h, 4.5f, false, Color{255, 255, 255, 34});
+            dspec::font_draw(ui, gt3r::FontFace::Title, 6.9f, tc.x + 7.0f, tc.y + 5.5f,
+                             dspec::font_clip(gt3r::FontFace::Title, 6.9f, tiles[size_t(k)].label, tc.w - 14.0f),
+                             Color{152, 162, 178, 228});
+            dspec::font_draw(ui, gt3r::FontFace::Title, 9.6f, tc.x + 7.0f, tc.y + tc.h - 14.5f,
+                             dspec::font_clip(gt3r::FontFace::Title, 9.6f, tiles[size_t(k)].value, tc.w - 14.0f),
+                             Color{248, 250, 255, 255});
+        }
+
+        // ------------------------------------------------------------------------
+        // 5. Full-Width Bottom Footer Dock with Outlined PS Ring Buttons (Photo 3!)
+        // ------------------------------------------------------------------------
+        const UiRect foot{0.0f, H - foot_h, W, foot_h};
+        dspec::draw_grad_v(r, foot.x, foot.y, foot.w, foot.h, Color{10, 14, 21, 224}, Color{6, 9, 14, 244});
+        ui.fill(0.0f, foot.y, W, 1.0f, Color{255, 255, 255, 42});
+
+        const std::string sel_lbl = (sel && !sel->press_hint.empty()) ? dspec::to_upper_utf8(dspec::t(sel->press_hint))
+                                  : (sel && sel->kind == PageRow::Kind::Choice) ? dspec::tr("CHANGE", "UBAH")
+                                  : dspec::tr("SELECT", "PILIH");
+        const bool has_opt = (sel && sel->selectable() && sel->other);
+        const std::string opt_lbl = has_opt ? (sel->other_hint.empty() ? std::string(dspec::tr("OPTION", "OPSI"))
+                                                                       : dspec::to_upper_utf8(dspec::t(sel->other_hint)))
+                                            : std::string();
+        const std::string back_lbl = dspec::tr("BACK", "KEMBALI");
+
+        constexpr float ico_s = 12.5f;
+        constexpr float p_gap = 20.0f;
+        const float w_sel = ico_s + 5.0f + dspec::font_width(gt3r::FontFace::Title, 9.2f, sel_lbl);
+        const float w_opt = has_opt ? (ico_s + 5.0f + dspec::font_width(gt3r::FontFace::Title, 9.2f, opt_lbl)) : 0.0f;
+        const float w_back = ico_s + 5.0f + dspec::font_width(gt3r::FontFace::Title, 9.2f, back_lbl);
+        const float total_pw = w_sel + (has_opt ? (p_gap + w_opt) : 0.0f) + p_gap + w_back;
+        float px = (W - total_pw) * 0.5f;
+        const float py_ico = foot.y + (foot.h - ico_s) * 0.5f;
+        const float py_txt = foot.y + (foot.h - dspec::font_cap(gt3r::FontFace::Title, 9.2f)) * 0.5f;
+
+        // Blue (X) SELECT
+        dspec::draw_atlas_icon(r, 0, 4, SDL_FRect{px, py_ico, ico_s, ico_s});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 9.2f, px + ico_s + 5.0f, py_txt, sel_lbl, Color{240, 245, 252, 248});
+        gt7_foot_sel_btn_ = {px - 6.0f, foot.y, w_sel + 12.0f, foot.h};
+        ui.touch_first(gt7_foot_sel_btn_);
+        px += w_sel + p_gap;
+
+        // Pink (Square) OPTION (when row supports Square secondary action)
+        if (has_opt) {
+            dspec::draw_atlas_icon(r, 1, 4, SDL_FRect{px, py_ico, ico_s, ico_s});
+            dspec::font_draw(ui, gt3r::FontFace::Title, 9.2f, px + ico_s + 5.0f, py_txt, opt_lbl, Color{240, 245, 252, 248});
+            gt7_foot_opt_btn_ = {px - 6.0f, foot.y, w_opt + 12.0f, foot.h};
+            ui.touch_first(gt7_foot_opt_btn_);
+            px += w_opt + p_gap;
+        }
+
+        // Green (Triangle) BACK
+        dspec::draw_atlas_icon(r, 2, 4, SDL_FRect{px, py_ico, ico_s, ico_s});
+        dspec::font_draw(ui, gt3r::FontFace::Title, 9.2f, px + ico_s + 5.0f, py_txt, back_lbl, Color{240, 245, 252, 248});
+        gt7_foot_back_btn_ = {px - 6.0f, foot.y, w_back + 12.0f, foot.h};
+        ui.touch_first(gt7_foot_back_btn_);
+        app.set_back_button(gt7_foot_back_btn_);
+    }
+
     struct Known {
         std::string path;
         bool there = false;
@@ -1687,6 +2679,26 @@ private:
     std::string board_track_name_;     // the track whose times are shown (a sub-page's title)
     int tab_count_ = kPages; // how many of them are shown
     UiRect tabs_[kPages];
+    // Opsi 2 GT7 Dark Glass Split-Deck layout & scroll state
+    float gt7_scroll_y_ = 0.0f;
+    float gt7_scroll_target_ = 0.0f;
+    float gt7_scroll_max_ = 0.0f;
+    int gt7_last_sel_ = -1;
+    bool gt7_need_scroll_ = true;
+    int gt7_drag_slider_ = -1;
+    UiRect gt7_drag_track_{};
+    bool gt7_drag_list_ = false;
+    float gt7_drag_last_y_ = -1.0f;
+    UiRect gt7_list_rect_{};
+    UiRect gt7_lang_btn_{};
+    UiRect gt7_mods_btn_{};
+    UiRect gt7_l1_btn_{};
+    UiRect gt7_r1_btn_{};
+    UiRect gt7_sub_back_btn_{};
+    UiRect gt7_foot_sel_btn_{};
+    UiRect gt7_foot_opt_btn_{};
+    UiRect gt7_foot_back_btn_{};
+    std::vector<Gt7RowPlace> gt7_places_;
     PageQuestion question_;
     std::vector<Known> discs_;
     FileWindow archive_;

@@ -826,11 +826,217 @@ def make_sys_data() -> Image.Image:
     return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
 
 
+def make_icon_layers() -> Image.Image:
+    """Row 2 col 12: 3-tier stacked diamond layers icon (MODS pill, pure white for tinting)."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    cx = S * 0.5
+    # Top filled diamond
+    top_pts = [(cx, 44), (212, 92), (cx, 140), (44, 92)]
+    d.polygon(top_pts, fill=fg)
+    # Middle chevron layer
+    lw = 16
+    mid_pts = [(48, 134), (cx, 178), (208, 134)]
+    d.line(mid_pts, fill=fg, width=lw, joint="curve")
+    for px, py in mid_pts:
+        d.ellipse([px - lw * 0.45, py - lw * 0.45, px + lw * 0.45, py + lw * 0.45], fill=fg)
+    # Bottom chevron layer
+    bot_pts = [(48, 174), (cx, 218), (208, 174)]
+    d.line(bot_pts, fill=fg, width=lw, joint="curve")
+    for px, py in bot_pts:
+        d.ellipse([px - lw * 0.45, py - lw * 0.45, px + lw * 0.45, py + lw * 0.45], fill=fg)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_icon_inspector() -> Image.Image:
+    """Row 2 col 13: Document/Inspector card icon (CONTEXT INSPECTOR, pure white for tinting)."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    d.rounded_rectangle([42, 48, 214, 208], radius=24, outline=fg, width=16)
+    # 3 crisp content lines inside
+    d.rounded_rectangle([76, 86, 180, 102], radius=8, fill=fg)
+    d.rounded_rectangle([76, 120, 180, 136], radius=8, fill=fg)
+    d.rounded_rectangle([76, 154, 142, 170], radius=8, fill=fg)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_chevron_lr(left: bool) -> Image.Image:
+    """Row 2 col 14/15: Crisp sleek left/right chevron (< / >) matching Opsi 2."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    fg = (255, 255, 255, 255)
+    cx, cy = S * 0.5, S * 0.5
+    dx = 34 if left else -34
+    dy = 64
+    lw = 15
+    p0 = (cx + dx, cy - dy)
+    p1 = (cx - dx, cy)
+    p2 = (cx + dx, cy + dy)
+    d.line([p0, p1, p2], fill=fg, width=lw, joint="curve")
+    for px, py in (p0, p1, p2):
+        d.ellipse([px - lw * 0.45, py - lw * 0.45, px + lw * 0.45, py + lw * 0.45], fill=fg)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_ps_ring_button(kind: str) -> Image.Image:
+    """Row 4 col 0..3: Outlined dark-glass PlayStation button icon (Opsi 2 Photo 3 footer style)."""
+    cell = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(cell)
+    pad = 24
+    col_map = {
+        "cross":    (118, 166, 250, 255),  # crisp sky blue
+        "square":   (216, 126, 198, 255),  # crisp rose pink
+        "triangle": (82, 206, 158, 255),   # crisp mint green
+        "circle":   (236, 108, 112, 255),  # crisp coral red
+    }
+    ring_col = col_map[kind]
+    ring_soft = (ring_col[0], ring_col[1], ring_col[2], 195)
+    # Dark glass interior + crisp colored ring
+    d.ellipse([pad, pad, S - pad, S - pad], fill=(16, 20, 28, 195))
+    d.ellipse([pad, pad, S - pad, S - pad], outline=ring_soft, width=11)
+
+    cx, cy = S * 0.5, S * 0.5
+    lw = 14
+    if kind == "cross":
+        r = 40
+        d.line([cx - r, cy - r, cx + r, cy + r], fill=ring_col, width=lw)
+        d.line([cx + r, cy - r, cx - r, cy + r], fill=ring_col, width=lw)
+        for px, py in [(cx - r, cy - r), (cx + r, cy + r), (cx + r, cy - r), (cx - r, cy + r)]:
+            d.ellipse([px - lw * 0.45, py - lw * 0.45, px + lw * 0.45, py + lw * 0.45], fill=ring_col)
+    elif kind == "square":
+        r = 39
+        d.rounded_rectangle([cx - r, cy - r, cx + r, cy + r], radius=8, outline=ring_col, width=lw)
+    elif kind == "triangle":
+        r = 46
+        pts = [
+            (cx, cy - r * 0.94),
+            (cx + r * 0.90, cy + r * 0.70),
+            (cx - r * 0.90, cy + r * 0.70),
+        ]
+        for i in range(3):
+            p0, p1 = pts[i], pts[(i + 1) % 3]
+            d.line([p0[0], p0[1], p1[0], p1[1]], fill=ring_col, width=lw)
+            d.ellipse([p0[0] - lw * 0.45, p0[1] - lw * 0.45, p0[0] + lw * 0.45, p0[1] + lw * 0.45], fill=ring_col)
+    elif kind == "circle":
+        r = 42
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=ring_col, width=lw)
+    return cell.resize((CELL, CELL), Image.Resampling.LANCZOS)
+
+
+def make_gt4_dspec_settings_badge(out_path: Path) -> None:
+    """Render horizontal 4x-supersampled GT4 D-SPEC 7 header lockup matching Opsi 2 Photo 2:
+    Bold metallic italic 'GT4 D-SPEC' + tall aggressive crimson italic '7' + 3 red swooshes + 'SPEC II REVISITED'.
+    """
+    from PIL import ImageFont
+
+    W, H = 1440, 320  # 4x supersampled -> 360x80 final RGBA
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+
+    bold_candidates = [
+        "/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSansBoldOblique.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ]
+    reg_candidates = [
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSansOblique.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ]
+    bold_path = next((p for p in bold_candidates if Path(p).exists()), None)
+    reg_path = next((p for p in reg_candidates if Path(p).exists()), bold_path)
+
+    main_font = ImageFont.truetype(bold_path, 154) if bold_path else ImageFont.load_default()
+    seven_font = ImageFont.truetype(bold_path, 252) if bold_path else ImageFont.load_default()
+    sub_font = ImageFont.truetype(reg_path, 60) if reg_path else ImageFont.load_default()
+
+    # 1. Measure text masks for clean metallic gradients
+    main_text = "GT4 D-SPEC"
+    main_x, main_y = 36, 22
+    m_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(m_mask).text((main_x, main_y), main_text, font=main_font, fill=255)
+    mb = m_mask.getbbox() or (main_x, main_y, 950, 180)
+
+    # Tall crimson italic "7" closely tucked to the right of GT4 D-SPEC
+    seven_x = mb[2] + 8
+    seven_y = 6
+    s_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(s_mask).text((seven_x, seven_y), "7", font=seven_font, fill=255)
+    sb = s_mask.getbbox() or (seven_x, seven_y, seven_x + 170, 275)
+
+    # 2. Sleek 3-stripe red motorsport speed swooshes under "GT4" (exact Photo 2 flow)
+    swoosh_mask = Image.new("L", (W, H), 0)
+    sd = ImageDraw.Draw(swoosh_mask)
+    # 3 flowing slanted crimson strokes with aerodynamic taper
+    sd.polygon([(52, 224), (178, 198), (332, 202), (304, 218), (174, 216), (34, 240)], fill=255)
+    sd.polygon([(46, 247), (188, 222), (314, 226), (284, 242), (180, 240), (30, 263)], fill=255)
+    sd.polygon([(42, 270), (170, 248), (272, 251), (244, 266), (164, 264), (26, 285)], fill=255)
+
+    # 3. Crisp italic silver-white subtitle right of swooshes ("SPEC II REVISITED")
+    sub_text = "SPEC II REVISITED"
+    sub_x = 348
+    sub_y = 205
+    sub_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(sub_mask).text((sub_x, sub_y), sub_text, font=sub_font, fill=255)
+
+    # Soft dark drop shadow behind everything for contrast over frosted glass
+    shad = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    shad.paste((0, 0, 0, 165), (6, 9), m_mask)
+    shad.paste((0, 0, 0, 185), (7, 10), s_mask)
+    shad.paste((0, 0, 0, 135), (4, 6), swoosh_mask)
+    shad.paste((0, 0, 0, 145), (4, 6), sub_mask)
+    shad = shad.filter(ImageFilter.GaussianBlur(radius=8))
+    im = Image.alpha_composite(im, shad)
+
+    # Metallic silver-white vertical gradient for GT4 D-SPEC
+    silver_grad = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sgd = ImageDraw.Draw(silver_grad)
+    y0, y1 = mb[1], max(mb[1] + 1, mb[3])
+    for y in range(0, H):
+        t = max(0.0, min(1.0, (y - y0) / float(y1 - y0)))
+        c = int(round(252 - 54 * t))
+        sgd.line([0, y, W, y], fill=(c, min(255, c + 2), min(255, c + 6), 255))
+    im.paste(silver_grad, (0, 0), m_mask)
+
+    # Metallic crimson red gradient covering both tall "7" and all 3 swooshes
+    red_grad = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    rgd = ImageDraw.Draw(red_grad)
+    ry0, ry1 = min(sb[1], 195), max(sb[3], 290)
+    for y in range(0, H):
+        t = max(0.0, min(1.0, (y - ry0) / float(max(1, ry1 - ry0))))
+        rc = int(round(240 - 52 * t))
+        gc = int(round(44 - 22 * t))
+        bc = int(round(56 - 24 * t))
+        rgd.line([0, y, W, y], fill=(rc, gc, bc, 255))
+    im.paste(red_grad, (0, 0), s_mask)
+    im.paste(red_grad, (0, 0), swoosh_mask)
+
+    # Crisp cool-white subtitle
+    sub_col = Image.new("RGBA", (W, H), (232, 238, 248, 242))
+    im.paste(sub_col, (0, 0), sub_mask)
+
+    # Tight horizontal crop with clean balanced margin -> 360x80 RGBA
+    bb = im.getbbox()
+    if bb:
+        pad_x = 16
+        crop_w = min(W, bb[2] + pad_x)
+        cropped = im.crop((max(0, bb[0] - pad_x), 0, crop_w, H))
+        target_w = max(240, int(round(cropped.width * (80.0 / float(H)))))
+        final = cropped.resize((target_w, 80), Image.Resampling.LANCZOS)
+    else:
+        final = im.resize((360, 80), Image.Resampling.LANCZOS)
+    final.save(out_path, format="PNG", optimize=True)
+    print(f"Wrote {out_path} ({final.width}x{final.height}, {out_path.stat().st_size} bytes)")
+
+
 def main():
     out_dir = Path(__file__).resolve().parent / "dspec_ui"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    atlas = Image.new("RGBA", (CELL * 16, CELL * 4), (0, 0, 0, 0))
+    atlas = Image.new("RGBA", (CELL * 16, CELL * 5), (0, 0, 0, 0))
     for i, code in enumerate(FLAGS):
         atlas.paste(make_circular_flag(code), (i * CELL, 0))
         atlas.paste(make_rect_flag(code), (i * CELL, CELL))
@@ -847,6 +1053,10 @@ def main():
     atlas.paste(make_opt_laps(), (9 * CELL, 2 * CELL))
     atlas.paste(make_opt_ai(), (10 * CELL, 2 * CELL))
     atlas.paste(make_opt_play(), (11 * CELL, 2 * CELL))
+    atlas.paste(make_icon_layers(), (12 * CELL, 2 * CELL))
+    atlas.paste(make_icon_inspector(), (13 * CELL, 2 * CELL))
+    atlas.paste(make_chevron_lr(True), (14 * CELL, 2 * CELL))
+    atlas.paste(make_chevron_lr(False), (15 * CELL, 2 * CELL))
 
     # Row 3: 4x supersampled pure-white system/option icons
     row3 = [
@@ -858,11 +1068,18 @@ def main():
     for c, icon in enumerate(row3):
         atlas.paste(icon, (c * CELL, 3 * CELL))
 
+    # Row 4: Outlined dark-glass PlayStation button rings (Opsi 2 footer dock)
+    atlas.paste(make_ps_ring_button("cross"), (0 * CELL, 4 * CELL))
+    atlas.paste(make_ps_ring_button("square"), (1 * CELL, 4 * CELL))
+    atlas.paste(make_ps_ring_button("triangle"), (2 * CELL, 4 * CELL))
+    atlas.paste(make_ps_ring_button("circle"), (3 * CELL, 4 * CELL))
+
     out_path = out_dir / "brand_central_icons.png"
     atlas.save(out_path, format="PNG", optimize=True)
-    print(f"Wrote {out_path} ({out_path.stat().st_size} bytes)")
+    print(f"Wrote {out_path} ({atlas.width}x{atlas.height}, {out_path.stat().st_size} bytes)")
 
     make_gt4_dspec_badge(out_dir / "gt4_dspec_badge.png")
+    make_gt4_dspec_settings_badge(out_dir / "gt4_dspec_settings_badge.png")
 
 
 if __name__ == "__main__":

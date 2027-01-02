@@ -36,9 +36,10 @@ Semua file di bawah ini di-embed ke target `gt4r_dspec_art`. **Penting:** `gt3r:
 | `card_online.png` | `kCardOnlinePng` | Kartu Online di `GameRoot` |
 | `category_bg.png` | `kCategoryBgPng` | Latar full-bleed `CategoryRoot` |
 | `world_map_bg.png` | `kWorldMapBgPng` | Peta dunia flat dark `MakerRoot` (Brand Central) |
-| `brand_central_icons.png` | `kBrandCentralIconsPng` | Atlas 1024×256 RGBA (16 kolom × 4 baris, 64×64/sel) |
+| `brand_central_icons.png` | `kBrandCentralIconsPng` | Atlas 1024×320 RGBA (16 kolom × 5 baris, 64×64/sel) |
 | `paddock_garage_bg.png` | `kPaddockGarageBgPng` | Garasi paddock flat-floor dark concrete (50mm DOF, tanpa garis lantai) |
 | `gt4_dspec_badge.png` | `kGt4DspecBadgePng` | Badge motorsport miring `GT4 D-SPEC 7` (256×128 RGBA, 4× SS) |
+| `gt4_dspec_settings_badge.png` | `kGt4DspecSettingsBadgePng` | Lockup horizontal `GT4 D-SPEC 7` + 3 swoosh merah + `SPEC II REVISITED` untuk header `SettingsScreen` Opsi 2 (290×80 RGBA, 4× SS) |
 
 ### Peta Atlas `brand_central_icons.png` (64×64 per sel)
 
@@ -48,14 +49,19 @@ Semua file di bawah ini di-embed ke target `gt4r_dspec_art`. **Penting:** `gt3r:
   - `col 0`: Helmet avatar
   - `col 1..4`: Tombol PlayStation berwarna (`Cross` biru, `Triangle` hijau, `Circle` merah, `Square` pink)
   - `col 5`: Chevron Down
-  - `col 6..11` *(putih polos — di-tint saat runtime lewat `draw_brand_icon_tinted`)*:
+  - `col 6..15` *(putih polos — di-tint saat runtime lewat `draw_brand_icon_tinted` / `dspec::draw_atlas_icon`)*:
     - `col 6`: Shifter H-pattern (Transmisi)
     - `col 7`: Setir 3-spoke (Bantuan Kemudi / Arcade Mode)
     - `col 8`: Ban & velg 5-spoke (Ban)
     - `col 9`: Panah loop (Jumlah Lap)
     - `col 10`: Gir 8-gigi (Kesulitan AI)
     - `col 11`: Segitiga Play `▶` (Mulai Balapan / OK)
+    - `col 12`: Stacked Layers 3-tier (`MODS` pill)
+    - `col 13`: Document/Inspector card (`CONTEXT INSPECTOR`)
+    - `col 14`: Chevron Kiri `<`
+    - `col 15`: Chevron Kanan `>`
 - **Baris 3 (`y = 192..256`):** 16 ikon putih polos 4× SS untuk `OptionRoot` (`0=Flag, 1=Replay, 2=Screen, 3=PictureQuality, 4=Sound, 5=2P Split, 6=LAN, 7=CourseFolder, 8=Camera, 9=Gamepad, 10=WrenchGear, 11=UnitsGauge, 12=AutosaveDisk, 13=OpeningFilm, 14=Globe, 15=DataStorage`).
+- **Baris 4 (`y = 256..320`):** 4 tombol PlayStation *outlined dark-glass ring* untuk dock footer `SettingsScreen` Opsi 2 (`0=Cross biru, 1=Square pink, 2=Triangle hijau, 3=Circle merah`).
 
 Untuk meregenerasi `brand_central_icons.png` dan `gt4_dspec_badge.png`:
 ```bash

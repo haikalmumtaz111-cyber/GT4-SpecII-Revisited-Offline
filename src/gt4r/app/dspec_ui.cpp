@@ -9,6 +9,7 @@
 #include <SDL3/SDL_render.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <unordered_map>
@@ -22,6 +23,15 @@ extern const unsigned char kHeroBgPng[];
 extern const std::size_t kHeroBgPng_size;
 } // namespace icon_data
 
+namespace dspec_art {
+extern const unsigned char kPaddockGarageBgPng[];
+extern const std::size_t kPaddockGarageBgPng_size;
+extern const unsigned char kBrandCentralIconsPng[];
+extern const std::size_t kBrandCentralIconsPng_size;
+extern const unsigned char kGt4DspecSettingsBadgePng[];
+extern const std::size_t kGt4DspecSettingsBadgePng_size;
+} // namespace dspec_art
+
 namespace dspec {
 
 namespace {
@@ -29,10 +39,45 @@ namespace {
 constexpr const char* kSection = "dspec";
 constexpr const char* kStyleKey = "menu_style";
 constexpr const char* kLangKey = "language";
+constexpr int kAaTexSize = 128;
+constexpr float kAaCorner = 48.0f;
 
 bool g_synced = false;
 bool g_gt7_theme = true;
 bool g_is_id = false;
+
+SDL_Texture* bake_sdf_tex(SDL_Renderer* r, bool is_ring, float ring_thickness) {
+    if (!r) return nullptr;
+    std::vector<uint8_t> px(static_cast<std::size_t>(kAaTexSize) * kAaTexSize * 4, 255);
+    const float half = float(kAaTexSize) * 0.5f - 0.5f;
+    const float inner = half - kAaCorner;
+    for (int y = 0; y < kAaTexSize; ++y) {
+        for (int x = 0; x < kAaTexSize; ++x) {
+            const float dx = std::fabs(float(x) - half) - inner;
+            const float dy = std::fabs(float(y) - half) - inner;
+            const float sdf = std::hypot(std::max(dx, 0.0f), std::max(dy, 0.0f)) + std::min(std::max(dx, dy), 0.0f) - kAaCorner;
+            float a = 0.0f;
+            if (!is_ring) {
+                a = std::clamp(0.5f - sdf / 1.6f, 0.0f, 1.0f);
+            } else {
+                const float d = std::fabs(sdf + ring_thickness * 0.5f) - ring_thickness * 0.5f;
+                a = std::clamp(0.5f - d / 1.6f, 0.0f, 1.0f);
+            }
+            const std::size_t off = (static_cast<std::size_t>(y) * kAaTexSize + static_cast<std::size_t>(x)) * 4;
+            px[off + 0] = 255;
+            px[off + 1] = 255;
+            px[off + 2] = 255;
+            px[off + 3] = static_cast<uint8_t>(std::lround(a * 255.0f));
+        }
+    }
+    SDL_Texture* tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, kAaTexSize, kAaTexSize);
+    if (tex) {
+        SDL_UpdateTexture(tex, nullptr, px.data(), kAaTexSize * 4);
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+    }
+    return tex;
+}
 
 struct TexCache {
     SDL_Renderer* renderer = nullptr;
@@ -40,18 +85,36 @@ struct TexCache {
     int icon_w = 0, icon_h = 0;
     SDL_Texture* hero = nullptr;
     int hero_w = 0, hero_h = 0;
+    SDL_Texture* paddock = nullptr;
+    int paddock_w = 0, paddock_h = 0;
+    SDL_Texture* atlas = nullptr;
+    int atlas_w = 0, atlas_h = 0;
+    SDL_Texture* settings_badge = nullptr;
+    int settings_badge_w = 0, settings_badge_h = 0;
+    SDL_Texture* aa_fill = nullptr;
+    SDL_Texture* aa_ring_thin = nullptr;
+    SDL_Texture* aa_ring_bold = nullptr;
     bool tried_icon = false;
     bool tried_hero = false;
+    bool tried_paddock = false;
+    bool tried_atlas = false;
+    bool tried_settings_badge = false;
     std::unique_ptr<gt3r::UiFontRenderer> font;
 
     void reset(SDL_Renderer* r) {
         if (renderer == r) return;
         if (icon) SDL_DestroyTexture(icon), icon = nullptr;
         if (hero) SDL_DestroyTexture(hero), hero = nullptr;
+        if (paddock) SDL_DestroyTexture(paddock), paddock = nullptr;
+        if (atlas) SDL_DestroyTexture(atlas), atlas = nullptr;
+        if (settings_badge) SDL_DestroyTexture(settings_badge), settings_badge = nullptr;
+        if (aa_fill) SDL_DestroyTexture(aa_fill), aa_fill = nullptr;
+        if (aa_ring_thin) SDL_DestroyTexture(aa_ring_thin), aa_ring_thin = nullptr;
+        if (aa_ring_bold) SDL_DestroyTexture(aa_ring_bold), aa_ring_bold = nullptr;
         font.reset();
         renderer = r;
-        icon_w = icon_h = hero_w = hero_h = 0;
-        tried_icon = tried_hero = false;
+        icon_w = icon_h = hero_w = hero_h = paddock_w = paddock_h = atlas_w = atlas_h = settings_badge_w = settings_badge_h = 0;
+        tried_icon = tried_hero = tried_paddock = tried_atlas = tried_settings_badge = false;
     }
 
     gt3r::UiFontRenderer* get_font(SDL_Renderer* r) {
@@ -94,6 +157,41 @@ struct TexCache {
             hero = make_from_png(icon_data::kHeroBgPng, icon_data::kHeroBgPng_size, hero_w, hero_h);
         }
         return hero;
+    }
+
+    SDL_Texture* get_paddock(SDL_Renderer* r) {
+        reset(r);
+        if (!tried_paddock) {
+            tried_paddock = true;
+            paddock = make_from_png(dspec_art::kPaddockGarageBgPng, dspec_art::kPaddockGarageBgPng_size, paddock_w, paddock_h);
+        }
+        return paddock;
+    }
+
+    SDL_Texture* get_atlas(SDL_Renderer* r) {
+        reset(r);
+        if (!tried_atlas) {
+            tried_atlas = true;
+            atlas = make_from_png(dspec_art::kBrandCentralIconsPng, dspec_art::kBrandCentralIconsPng_size, atlas_w, atlas_h);
+        }
+        return atlas;
+    }
+
+    SDL_Texture* get_settings_badge(SDL_Renderer* r) {
+        reset(r);
+        if (!tried_settings_badge) {
+            tried_settings_badge = true;
+            settings_badge = make_from_png(dspec_art::kGt4DspecSettingsBadgePng, dspec_art::kGt4DspecSettingsBadgePng_size, settings_badge_w, settings_badge_h);
+        }
+        return settings_badge;
+    }
+
+    void ensure_aa(SDL_Renderer* r) {
+        reset(r);
+        if (!renderer) return;
+        if (!aa_fill) aa_fill = bake_sdf_tex(renderer, false, 0.0f);
+        if (!aa_ring_thin) aa_ring_thin = bake_sdf_tex(renderer, true, 12.0f);
+        if (!aa_ring_bold) aa_ring_bold = bake_sdf_tex(renderer, true, 24.0f);
     }
 };
 
@@ -604,6 +702,111 @@ void draw_grad_h(SDL_Renderer* r, float x, float y, float w, float h, gt3r::Colo
     const int idx[6] = {0, 1, 2, 0, 2, 3};
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_RenderGeometry(r, nullptr, v, 4, idx, 6);
+}
+
+namespace {
+void draw_9slice_impl(SDL_Renderer* r, SDL_Texture* tex, float x, float y, float w, float h, float radius, gt3r::Color c, bool draw_center) {
+    if (!r || !tex || w <= 0.0f || h <= 0.0f || c.a == 0) return;
+    const float rad = std::clamp(radius, 0.5f, std::min(w, h) * 0.5f);
+    const float S = float(kAaTexSize);
+    const float C = kAaCorner;
+    SDL_SetTextureColorMod(tex, c.r, c.g, c.b);
+    SDL_SetTextureAlphaMod(tex, c.a);
+    const float sx[4] = {0.0f, C, S - C, S};
+    const float sy[4] = {0.0f, C, S - C, S};
+    const float dx[4] = {x, x + rad, x + w - rad, x + w};
+    const float dy[4] = {y, y + rad, y + h - rad, y + h};
+    for (int row = 0; row < 3; ++row) {
+        const float dh = dy[row + 1] - dy[row];
+        if (dh <= 0.01f) continue;
+        for (int col = 0; col < 3; ++col) {
+            if (!draw_center && row == 1 && col == 1) continue;
+            const float dw = dx[col + 1] - dx[col];
+            if (dw <= 0.01f) continue;
+            const SDL_FRect src{sx[col], sy[row], sx[col + 1] - sx[col], sy[row + 1] - sy[row]};
+            const SDL_FRect dst{dx[col], dy[row], dw, dh};
+            SDL_RenderTexture(r, tex, &src, &dst);
+        }
+    }
+    SDL_SetTextureColorMod(tex, 255, 255, 255);
+    SDL_SetTextureAlphaMod(tex, 255);
+}
+} // namespace
+
+void draw_aa_fill(SDL_Renderer* r, float x, float y, float w, float h, float radius, gt3r::Color c) {
+    if (!r || w <= 0.0f || h <= 0.0f || c.a == 0) return;
+    g_tex.ensure_aa(r);
+    if (radius <= 0.5f || !g_tex.aa_fill) {
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+        const SDL_FRect dst{x, y, w, h};
+        SDL_RenderFillRect(r, &dst);
+        return;
+    }
+    draw_9slice_impl(r, g_tex.aa_fill, x, y, w, h, radius, c, true);
+}
+
+void draw_aa_frame(SDL_Renderer* r, float x, float y, float w, float h, float radius, bool bold, gt3r::Color c) {
+    if (!r || w <= 0.0f || h <= 0.0f || c.a == 0) return;
+    g_tex.ensure_aa(r);
+    SDL_Texture* tex = bold ? g_tex.aa_ring_bold : g_tex.aa_ring_thin;
+    if (!tex) return;
+    draw_9slice_impl(r, tex, x, y, w, h, std::max(radius, 3.0f), c, false);
+}
+
+void draw_paddock_backdrop(SDL_Renderer* r, float w, float h, uint8_t vignette_alpha) {
+    if (!r || w <= 0.0f || h <= 0.0f) return;
+    draw_grad_v(r, 0, 0, w, h, gt3r::Color{10, 13, 19, 255}, gt3r::Color{6, 8, 13, 255});
+    if (SDL_Texture* tex = g_tex.get_paddock(r); tex && g_tex.paddock_w > 0 && g_tex.paddock_h > 0) {
+        const float sa = float(g_tex.paddock_w) / float(g_tex.paddock_h);
+        const float da = w / std::max(1.0f, h);
+        SDL_FRect src{0.0f, 0.0f, float(g_tex.paddock_w), float(g_tex.paddock_h)};
+        if (sa > da) {
+            const float nw = float(g_tex.paddock_h) * da;
+            src.x = (float(g_tex.paddock_w) - nw) * 0.5f;
+            src.w = nw;
+        } else {
+            const float nh = float(g_tex.paddock_w) / da;
+            src.y = (float(g_tex.paddock_h) - nh) * 0.5f;
+            src.h = nh;
+        }
+        const SDL_FRect dst{0.0f, 0.0f, w, h};
+        SDL_SetTextureColorMod(tex, 255, 255, 255);
+        SDL_SetTextureAlphaMod(tex, 255);
+        SDL_RenderTexture(r, tex, &src, &dst);
+    }
+    if (vignette_alpha > 0) {
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, 7, 10, 16, vignette_alpha);
+        const SDL_FRect full{0.0f, 0.0f, w, h};
+        SDL_RenderFillRect(r, &full);
+    }
+    draw_grad_v(r, 0, 0, w, 46.0f, gt3r::Color{4, 6, 10, 138}, gt3r::Color{4, 6, 10, 0});
+    draw_grad_v(r, 0, h - 56.0f, w, 56.0f, gt3r::Color{4, 6, 10, 0}, gt3r::Color{4, 6, 10, 190});
+}
+
+float draw_settings_badge(SDL_Renderer* r, float x, float y, float h) {
+    if (!r || h <= 0.0f) return 0.0f;
+    SDL_Texture* tex = g_tex.get_settings_badge(r);
+    if (!tex || g_tex.settings_badge_w <= 0 || g_tex.settings_badge_h <= 0) return 0.0f;
+    const float w = h * (float(g_tex.settings_badge_w) / float(g_tex.settings_badge_h));
+    const SDL_FRect dst{x, y, w, h};
+    SDL_SetTextureColorMod(tex, 255, 255, 255);
+    SDL_SetTextureAlphaMod(tex, 255);
+    SDL_RenderTexture(r, tex, nullptr, &dst);
+    return w;
+}
+
+void draw_atlas_icon(SDL_Renderer* r, int col, int row, const SDL_FRect& dst, gt3r::Color tint) {
+    if (!r || dst.w <= 0.5f || dst.h <= 0.5f) return;
+    SDL_Texture* tex = g_tex.get_atlas(r);
+    if (!tex) return;
+    SDL_SetTextureColorMod(tex, tint.r, tint.g, tint.b);
+    SDL_SetTextureAlphaMod(tex, tint.a);
+    const SDL_FRect src{float(col * 64), float(row * 64), 64.0f, 64.0f};
+    SDL_RenderTexture(r, tex, &src, &dst);
+    SDL_SetTextureColorMod(tex, 255, 255, 255);
+    SDL_SetTextureAlphaMod(tex, 255);
 }
 
 void draw_icon(App& app, float x, float y, float size) {

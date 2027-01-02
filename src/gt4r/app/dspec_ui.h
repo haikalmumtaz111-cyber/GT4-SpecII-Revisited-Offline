@@ -96,6 +96,15 @@ void add_settings_rows(PageRows& rows, App& app);
 void draw_grad_v(SDL_Renderer* r, float x, float y, float w, float h, gt3r::Color top, gt3r::Color bot);
 void draw_grad_h(SDL_Renderer* r, float x, float y, float w, float h, gt3r::Color left, gt3r::Color right);
 
+// SDF 9-slice anti-aliased rounded fill & frame (identical smooth curves to Native HD UI v5).
+void draw_aa_fill(SDL_Renderer* r, float x, float y, float w, float h, float radius, gt3r::Color c);
+void draw_aa_frame(SDL_Renderer* r, float x, float y, float w, float h, float radius, bool bold, gt3r::Color c);
+
+// Shared embedded HD assets (paddock garage backdrop, horizontal GT4 D-SPEC 7 settings badge, 4x SS icon atlas).
+void draw_paddock_backdrop(SDL_Renderer* r, float w, float h, uint8_t vignette_alpha = 148);
+float draw_settings_badge(SDL_Renderer* r, float x, float y, float h); // returns drawn width
+void draw_atlas_icon(SDL_Renderer* r, int col, int row, const SDL_FRect& dst, gt3r::Color tint = gt3r::Color{255, 255, 255, 255});
+
 // Draws the embedded GT4 D-Spec 7 icon (square) and the GT7-style dark Le Mans Hypercar hero backdrop.
 void draw_icon(App& app, float x, float y, float size);
 void draw_backdrop(App& app, gt3r::Ui& ui, bool hero_mode);
