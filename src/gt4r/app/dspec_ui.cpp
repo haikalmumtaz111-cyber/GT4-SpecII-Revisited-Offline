@@ -42,14 +42,23 @@ struct TexCache {
     int hero_w = 0, hero_h = 0;
     bool tried_icon = false;
     bool tried_hero = false;
+    std::unique_ptr<gt3r::UiFontRenderer> font;
 
     void reset(SDL_Renderer* r) {
         if (renderer == r) return;
         if (icon) SDL_DestroyTexture(icon), icon = nullptr;
         if (hero) SDL_DestroyTexture(hero), hero = nullptr;
+        font.reset();
         renderer = r;
         icon_w = icon_h = hero_w = hero_h = 0;
         tried_icon = tried_hero = false;
+    }
+
+    gt3r::UiFontRenderer* get_font(SDL_Renderer* r) {
+        reset(r);
+        if (!r) return nullptr;
+        if (!font) font = std::make_unique<gt3r::UiFontRenderer>(r);
+        return font.get();
     }
 
     SDL_Texture* make_from_png(const unsigned char* bytes, std::size_t size, int& out_w, int& out_h) {
@@ -104,6 +113,15 @@ const std::unordered_map<std::string_view, const char*>& id_table() {
         {"Quit", "Keluar"},
         {"Exit Game", "Keluar Game"},
         {"OK", "OK"},
+        {"Yes", "Ya"},
+        {"YES", "YA"},
+        {"No", "Tidak"},
+        {"NO", "TIDAK"},
+        {"Retry", "Coba Lagi"},
+        {"Confirm", "Konfirmasi"},
+        {"Notice", "Pemberitahuan"},
+        {"Warning", "Peringatan"},
+        {"Error", "Kesalahan"},
         {"Cancel", "Batal"},
         {"Save", "Simpan"},
         {"Delete", "Hapus"},
@@ -293,6 +311,229 @@ void sync(App& app) {
     g_synced = true;
 }
 
+TouchSafeZone compute_safe_zone(const App& app, const gt3r::Ui& ui) {
+    const gt3r::UiRect& S = ui.safe();
+    const float W = ui.width(), H = ui.height();
+    TouchSafeZone sz;
+    sz.top_left = S.x + 12.0f;
+    sz.top_right = S.right() - 12.0f;
+    sz.upper_left = S.x + 16.0f;
+    sz.upper_right = S.right() - 16.0f;
+    sz.lower_left = S.x + 28.0f;
+    sz.lower_right = S.right() - 28.0f;
+    sz.top_center_left = W * 0.5f;
+    sz.top_center_right = W * 0.5f;
+
+    if (!app.touch_ui()) return sz;
+
+    const std::vector<SDL_FRect> bounds = app.touch_control_bounds();
+    if (bounds.empty()) {
+        // Fallback touch margins if queried before overlay layout runs on frame 0
+        sz.top_left = S.x + 76.0f;
+        sz.top_right = S.right() - 76.0f;
+        sz.upper_left = S.x + 78.0f;
+        sz.upper_right = S.right() - 78.0f;
+        sz.lower_left = S.x + (S.w > 700.0f ? 136.0f : 114.0f);
+        sz.lower_right = S.right() - (S.w > 700.0f ? 136.0f : 114.0f);
+        return sz;
+    }
+
+    const float mid_x = W * 0.5f;
+    for (const SDL_FRect& b : bounds) {
+        if (b.w <= 0.5f || b.h <= 0.5f) continue;
+        const float cx = b.x + b.w * 0.5f;
+        const float bx1 = b.x + b.w;
+        const float by1 = b.y + b.h;
+
+        // Band 1: Top header bar (y overlaps [0, 30))
+        if (b.y < 30.0f && by1 > 0.0f) {
+            if (b.x > W * 0.24f && bx1 < W * 0.76f) {
+                sz.top_center_blocked = true;
+                sz.top_center_left = std::min(sz.top_center_left, b.x - 8.0f);
+                sz.top_center_right = std::max(sz.top_center_right, bx1 + 8.0f);
+                sz.top_center_bottom = std::max(sz.top_center_bottom, by1 + 6.0f);
+            } else if (cx < mid_x) {
+                sz.top_left = std::max(sz.top_left, bx1 + 10.0f);
+            } else {
+                sz.top_right = std::min(sz.top_right, b.x - 10.0f);
+            }
+        }
+
+        // Band 2: Upper sub-header / stacked SELECT & START (y overlaps [26, 74))
+        if (b.y < 74.0f && by1 > 26.0f) {
+            if (b.x > W * 0.24f && bx1 < W * 0.76f) {
+                sz.top_center_blocked = true;
+                sz.top_center_left = std::min(sz.top_center_left, b.x - 8.0f);
+                sz.top_center_right = std::max(sz.top_center_right, bx1 + 8.0f);
+                sz.top_center_bottom = std::max(sz.top_center_bottom, by1 + 6.0f);
+            } else if (cx < mid_x) {
+                sz.upper_left = std::max(sz.upper_left, bx1 + 10.0f);
+            } else {
+                sz.upper_right = std::min(sz.upper_right, b.x - 10.0f);
+            }
+        }
+
+        // Band 3: Lower body — D-Pad & Face buttons (y overlaps [74, H))
+        if (by1 > 74.0f && b.y < H) {
+            if (cx < mid_x) {
+                sz.lower_left = std::max(sz.lower_left, bx1 + 12.0f);
+            } else {
+                sz.lower_right = std::min(sz.lower_right, b.x - 12.0f);
+            }
+        }
+    }
+
+    // Keep reasonable inner floor so content stays balanced even if one side has fewer buttons
+    if (sz.lower_right - sz.lower_left < 240.0f) {
+        const float c = W * 0.5f;
+        sz.lower_left = c - 120.0f;
+        sz.lower_right = c + 120.0f;
+    }
+    return sz;
+}
+
+std::string to_upper_utf8(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        const unsigned char b0 = static_cast<unsigned char>(s[i]);
+        if (b0 >= 'a' && b0 <= 'z') {
+            out.push_back(static_cast<char>(b0 - 32));
+        } else if (b0 == 0xC3 && i + 1 < s.size()) {
+            const unsigned char b1 = static_cast<unsigned char>(s[i + 1]);
+            // Latin-1 Supplement lowercase: à..ö (0xA0..0xB6) and ø..þ (0xB8..0xBE) -> subtract 0x20
+            if ((b1 >= 0xA0 && b1 <= 0xB6) || (b1 >= 0xB8 && b1 <= 0xBE)) {
+                out.push_back(static_cast<char>(0xC3));
+                out.push_back(static_cast<char>(b1 - 0x20));
+                ++i;
+                continue;
+            }
+            out.push_back(static_cast<char>(b0));
+        } else if ((b0 == 0xC4 || b0 == 0xC5) && i + 1 < s.size()) {
+            const unsigned char b1 = static_cast<unsigned char>(s[i + 1]);
+            // Common European motorsport letters: č (C4 8D->8C), œ (C5 93->92), š (C5 A1->A0), ž (C5 BE->BD)
+            if ((b0 == 0xC4 && b1 == 0x8D) || (b0 == 0xC5 && (b1 == 0x93 || b1 == 0xA1 || b1 == 0xBE))) {
+                out.push_back(static_cast<char>(b0));
+                out.push_back(static_cast<char>(b1 - 1));
+                ++i;
+                continue;
+            }
+            out.push_back(static_cast<char>(b0));
+        } else {
+            out.push_back(static_cast<char>(b0));
+        }
+    }
+    return out;
+}
+
+float font_cap(gt3r::FontFace face, float em) {
+    if (gt3r::ui_font::available()) return gt3r::ui_font::cap_height(face, em);
+    return float(gt3r::Ui::kChar) * (em / gt3r::Ui::kBodyEm);
+}
+
+float font_width(gt3r::FontFace face, float em, std::string_view s) {
+    if (s.empty()) return 0.0f;
+    const std::string exp = gt3r::Ui::expand_prompts(s);
+    if (gt3r::ui_font::available()) return gt3r::ui_font::width(face, em, exp);
+    return float(exp.size() * gt3r::Ui::kChar) * (em / gt3r::Ui::kBodyEm);
+}
+
+std::string font_clip(gt3r::FontFace face, float em, std::string_view s, float max_w) {
+    if (max_w <= 0.0f || s.empty()) return {};
+    const std::string exp = gt3r::Ui::expand_prompts(s);
+    if (gt3r::ui_font::available()) {
+        if (gt3r::ui_font::width(face, em, exp) <= max_w) return exp;
+        const float dots_w = gt3r::ui_font::width(face, em, "...");
+        if (dots_w >= max_w) return {};
+        const float budget = max_w - dots_w;
+        // Collect UTF-8 codepoint end offsets
+        std::vector<std::size_t> ends;
+        ends.reserve(exp.size());
+        for (std::size_t i = 0; i < exp.size();) {
+            const unsigned char c = static_cast<unsigned char>(exp[i]);
+            std::size_t step = 1;
+            if ((c & 0xE0) == 0xC0) step = 2;
+            else if ((c & 0xF0) == 0xE0) step = 3;
+            else if ((c & 0xF8) == 0xF0) step = 4;
+            i = std::min(exp.size(), i + step);
+            ends.push_back(i);
+        }
+        std::size_t lo = 0, hi = ends.size();
+        while (lo < hi) {
+            const std::size_t mid = (lo + hi + 1) / 2;
+            if (gt3r::ui_font::width(face, em, std::string_view(exp).substr(0, ends[mid - 1])) <= budget) lo = mid;
+            else hi = mid - 1;
+        }
+        return (lo == 0 ? std::string() : exp.substr(0, ends[lo - 1])) + "...";
+    }
+    return gt3r::Ui::clip(exp, max_w);
+}
+
+std::vector<std::string> font_wrap(gt3r::FontFace face, float em, std::string_view s, float max_w) {
+    std::vector<std::string> lines;
+    if (s.empty() || max_w <= 4.0f) return lines;
+    const std::string exp = gt3r::Ui::expand_prompts(s);
+    std::size_t pos = 0;
+    while (pos < exp.size()) {
+        if (exp[pos] == '\n') {
+            lines.emplace_back();
+            ++pos;
+            continue;
+        }
+        const std::size_t nl = exp.find('\n', pos);
+        const std::string_view para = std::string_view(exp).substr(pos, nl == std::string::npos ? std::string_view::npos : (nl - pos));
+        std::string cur;
+        std::size_t wpos = 0;
+        while (wpos < para.size()) {
+            while (wpos < para.size() && para[wpos] == ' ') ++wpos;
+            if (wpos >= para.size()) break;
+            const std::size_t next_sp = para.find(' ', wpos);
+            const std::string_view word = para.substr(wpos, next_sp == std::string_view::npos ? std::string_view::npos : (next_sp - wpos));
+            std::string cand = cur.empty() ? std::string(word) : (cur + " " + std::string(word));
+            const float cw = gt3r::ui_font::available() ? gt3r::ui_font::width(face, em, cand) : gt3r::Ui::text_width(cand);
+            if (!cur.empty() && cw > max_w) {
+                lines.push_back(std::move(cur));
+                cur = std::string(word);
+            } else {
+                cur = std::move(cand);
+            }
+            if (next_sp == std::string_view::npos) break;
+            wpos = next_sp + 1;
+        }
+        if (!cur.empty()) lines.push_back(std::move(cur));
+        if (nl == std::string::npos) break;
+        pos = nl + 1;
+    }
+    return lines;
+}
+
+void font_draw(gt3r::Ui& ui, gt3r::FontFace face, float em, float x, float y, std::string_view s, gt3r::Color c, bool shadow) {
+    if (s.empty() || c.a == 0) return;
+    const std::string exp = gt3r::Ui::expand_prompts(s);
+    if (gt3r::UiFontRenderer* fr = g_tex.get_font(ui.renderer()); fr && gt3r::ui_font::available()) {
+        const float baseline = y + gt3r::ui_font::cap_height(face, em);
+        if (shadow) {
+            const gt3r::Color sc{0, 0, 0, static_cast<u8>((int(c.a) * 175) / 255)};
+            fr->draw(face, em, x + 0.85f, baseline + 1.05f, exp, to_fcolor(sc));
+        }
+        fr->draw(face, em, x, baseline, exp, to_fcolor(c));
+        return;
+    }
+    if (shadow) ui.text(x + 0.85f, y + 1.05f, exp, gt3r::Color{0, 0, 0, static_cast<u8>((int(c.a) * 175) / 255)});
+    ui.text(x, y, exp, c);
+}
+
+void font_right(gt3r::Ui& ui, gt3r::FontFace face, float em, float right_x, float y, std::string_view s, gt3r::Color c, bool shadow) {
+    if (s.empty() || c.a == 0) return;
+    font_draw(ui, face, em, right_x - font_width(face, em, s), y, s, c, shadow);
+}
+
+void font_center_in(gt3r::Ui& ui, gt3r::FontFace face, float em, float x, float w, float y, std::string_view s, gt3r::Color c, bool shadow) {
+    if (s.empty() || c.a == 0) return;
+    const float tw = font_width(face, em, s);
+    font_draw(ui, face, em, x + (w - tw) * 0.5f, y, s, c, shadow);
+}
+
 bool gt7_theme() { return g_gt7_theme; }
 bool is_id() { return g_is_id; }
 
@@ -438,8 +679,11 @@ void draw_pill(gt3r::Ui& ui, const gt3r::UiRect& r, std::string_view label, bool
     ui.fill_round(r.x, r.y, r.w, r.h, rad, bg);
     ui.frame_round(r.x, r.y, r.w, r.h, rad, focused ? 1.4f : 0.95f, border);
     const std::string lbl = t(label);
-    const float ty = r.y + (r.h - float(gt3r::Ui::kChar)) * 0.5f;
-    ui.text_center_in(r.x, r.w, ty, gt3r::Ui::clip(lbl, std::max(12.0f, r.w - 14.0f)), fg);
+    const bool tall = r.h >= 23.0f;
+    const gt3r::FontFace face = tall ? gt3r::FontFace::Title : gt3r::FontFace::Body;
+    const float em = tall ? 14.0f : 11.0f;
+    const float ty = r.y + (r.h - font_cap(face, em)) * 0.5f;
+    font_center_in(ui, face, em, r.x, r.w, ty, font_clip(face, em, lbl, std::max(12.0f, r.w - 14.0f)), fg);
 }
 
 std::string local_clock_hhmm() {

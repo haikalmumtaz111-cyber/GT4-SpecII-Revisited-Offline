@@ -1,6 +1,7 @@
 #pragma once
 
-// GT4 D-Spec 7: GT7-inspired Dark Glass UI theme, embedded hero/logo art, and English/Indonesian localization.
+// GT4 D-Spec 7: GT7-inspired Dark Glass UI theme, embedded hero/logo art, HiDPI Barlow typography,
+// dynamic touch-control safe zones, and English/Indonesian localization.
 // Stored cleanly in config.ini under [dspec]:
 //   menu_style = gt7 | classic   (default: gt7)
 //   language   = en  | id        (default: en)
@@ -9,6 +10,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace gt4r {
 
@@ -38,6 +40,40 @@ inline constexpr gt3r::Color kGood{86, 222, 134, 255};
 inline constexpr gt3r::Color kBad{245, 92, 92, 255};
 } // namespace pal
 
+// Live horizontal & vertical safe intervals clear of all active virtual touch controls
+// (L1/R1, corner or top-center SELECT/START, bottom-left D-Pad, bottom-right face buttons).
+struct TouchSafeZone {
+    float top_left = 14.0f;          // y in [0, 30): clear of L1
+    float top_right = 626.0f;        // y in [0, 30): clear of R1
+    float upper_left = 18.0f;        // y in [26, 72): clear of stacked SELECT under L1
+    float upper_right = 622.0f;      // y in [26, 72): clear of stacked START under R1
+    float lower_left = 28.0f;        // y >= 72: clear of D-Pad / left stick
+    float lower_right = 612.0f;      // y >= 72: clear of face buttons / right stick
+    bool top_center_blocked = false; // true when SELECT/START sit at top-center
+    float top_center_left = 0.0f;
+    float top_center_right = 0.0f;
+    float top_center_bottom = 0.0f;
+
+    float top_w() const { return top_right > top_left ? (top_right - top_left) : 0.0f; }
+    float upper_w() const { return upper_right > upper_left ? (upper_right - upper_left) : 0.0f; }
+    float lower_w() const { return lower_right > lower_left ? (lower_right - lower_left) : 0.0f; }
+};
+
+TouchSafeZone compute_safe_zone(const App& app, const gt3r::Ui& ui);
+
+// UTF-8 aware uppercase conversion (handles ASCII plus Latin-1 / Latin Extended-A diacritics: ü->Ü, é->É, ë->Ë, etc.).
+std::string to_upper_utf8(std::string_view s);
+
+// HiDPI multi-size TrueType typography helpers (BarlowCondensed-SemiBold = Title, BarlowSemiCondensed-Medium = Body).
+// Coordinates match Ui::text(): `y` is the top of capital letters; `{Cross}`, `{Triangle}`, etc. expand to PromptFont glyphs.
+float font_cap(gt3r::FontFace face, float em);
+float font_width(gt3r::FontFace face, float em, std::string_view s);
+std::string font_clip(gt3r::FontFace face, float em, std::string_view s, float max_w);
+std::vector<std::string> font_wrap(gt3r::FontFace face, float em, std::string_view s, float max_w);
+void font_draw(gt3r::Ui& ui, gt3r::FontFace face, float em, float x, float y, std::string_view s, gt3r::Color c, bool shadow = false);
+void font_right(gt3r::Ui& ui, gt3r::FontFace face, float em, float right_x, float y, std::string_view s, gt3r::Color c, bool shadow = false);
+void font_center_in(gt3r::Ui& ui, gt3r::FontFace face, float em, float x, float w, float y, std::string_view s, gt3r::Color c, bool shadow = false);
+
 // Sync cached settings from App::config() ([dspec] menu_style, language).
 void sync(App& app);
 
@@ -60,7 +96,7 @@ void add_settings_rows(PageRows& rows, App& app);
 void draw_grad_v(SDL_Renderer* r, float x, float y, float w, float h, gt3r::Color top, gt3r::Color bot);
 void draw_grad_h(SDL_Renderer* r, float x, float y, float w, float h, gt3r::Color left, gt3r::Color right);
 
-// Draws the embedded GT4 D-Spec 7 icon (square) and the GT7-style dark GT3 hero backdrop.
+// Draws the embedded GT4 D-Spec 7 icon (square) and the GT7-style dark Le Mans Hypercar hero backdrop.
 void draw_icon(App& app, float x, float y, float size);
 void draw_backdrop(App& app, gt3r::Ui& ui, bool hero_mode);
 

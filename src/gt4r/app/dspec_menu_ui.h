@@ -99,6 +99,7 @@ private:
         ReplayTheaterRoot,
         LobbyRoot,
         HomeRoot,
+        ConfirmDialog,
     };
     enum class GarageHop { None, ToGtMode, OpeningGarage, InHomeFromArcade, InGarage, ReturnArcade, InOnline };
 
@@ -139,7 +140,9 @@ private:
         SDL_FPoint start_pt{};
     };
 
+    PageKind classify_single_page(const std::string& proj, const menu::LiveWidget& page) const;
     PageKind page_kind(menu::Runtime* rt, bool player) const;
+    void render_page_kind(PageKind kind, App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui, MenuCars* cars);
     void ensure_renderer(SDL_Renderer* r);
     const Tex& load_tex(Tex& slot, const unsigned char* bytes, std::size_t size);
     void ensure_aa_textures();
@@ -168,16 +171,18 @@ private:
     const SectorMap& load_sector_map(App& app, const std::string& label);
     void draw_sector_map(App& app, gt3r::Ui& ui, const std::string& label, const gt3r::UiRect& box);
 
-    // Per-page update & render (v4 flagship pages in dspec_menu_ui.cpp)
+    // Per-page update & render (opening flagship pages + global ConfirmDialog modal in dspec_menu_ui.cpp)
     Action update_top(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
     Action update_game(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
     Action update_category(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
     Action update_course(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
+    Action update_confirm_dialog(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
 
     void render_top(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
     void render_game(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
     void render_category(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
     void render_course(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
+    void render_confirm_dialog(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui, MenuCars* cars);
 
     // Per-page update & render (v5 Bab A & Bab B pages in dspec_menu_ui_v5.cpp)
     Action update_maker(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
@@ -247,13 +252,18 @@ private:
     gt3r::UiRect game_lang_btn_{};
 
     gt3r::HitList cat_hits_;
+    gt3r::UiRect cat_back_btn_{};
 
     gt3r::HitList course_hits_;
+    gt3r::UiRect course_back_btn_{};
     gt3r::UiRect course_normal_btn_{};
     gt3r::UiRect course_reverse_btn_{};
     bool course_has_reverse_ = false;
     bool course_in_dir_mode_ = false;
     bool course_dir_reverse_ = false;
+
+    gt3r::HitList dialog_hits_;
+    gt3r::UiRect dialog_card_rect_{};
 
     // UI v5 hitboxes & lightweight scroll/filter state
     gt3r::HitList maker_hits_;
