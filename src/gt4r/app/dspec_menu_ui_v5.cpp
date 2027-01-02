@@ -1663,39 +1663,48 @@ struct TireBadgeInfo {
 TireBadgeInfo resolve_tire_badge(const std::string& tire_str, int tire_idx) {
     const std::string t = to_upper_v5(trim_v5(tire_str));
     auto has = [&](const char* sub) { return t.find(sub) != std::string::npos; };
-    // Check Super Hard (RSH / R1) & Hard (RH / R2) BEFORE "RS" so "RSH" never matches Soft!
-    if (has("RSH") || has("RH") || t == "H" || has("R1") || has("R2"))
-        return {"H", Color{226, 48, 56, 255}}; // Iconic F1 crimson ring + crisp H (matches preview)
-    if (has("RM") || t == "M" || has("R3"))
-        return {"M", Color{242, 198, 52, 255}}; // Medium Gold
-    if (has("RSS") || has("RS") || t == "S" || has("R4") || has("R5"))
-        return {"S", Color{244, 58, 66, 255}}; // Soft Bright Red
-    if (has("SH") || has("S1"))
-        return {"SH", Color{64, 188, 246, 255}}; // Sports Hard Cyan
-    if (has("SM") || has("S2"))
-        return {"SM", Color{64, 188, 246, 255}}; // Sports Medium Cyan
-    if (has("SS") || has("S3"))
-        return {"SS", Color{64, 188, 246, 255}}; // Sports Soft Cyan
+    const Color kHardWhite{234, 240, 250, 255};  // Authentic F1 Pirelli Hard White
+    const Color kMedGold{242, 198, 52, 255};     // Authentic F1 Pirelli Medium Yellow
+    const Color kSoftRed{244, 58, 66, 255};      // Authentic F1 Pirelli Soft Red
+    const Color kSportsCyan{64, 188, 246, 255};  // Sports Cyan
+    const Color kNormalGrey{168, 180, 200, 255}; // Normal Silver/Grey
+
+    // Check Racing Super Hard (RSH/R1) & Hard (RH/R2) BEFORE "RS"/"SH" so "RSH" never matches Soft or Sports!
+    if (has("RSH") || has("RH") || t == "H" || has("R1") || has("R2") || (has("RACING") && has("HARD")))
+        return {"H", kHardWhite};
+    if (has("RM") || t == "M" || has("R3") || (has("RACING") && has("MEDIUM")))
+        return {"M", kMedGold};
+    if (has("RSS") || has("RS") || t == "S" || has("R4") || has("R5") || (has("RACING") && has("SOFT")))
+        return {"S", kSoftRed};
+    if (has("SH") || has("S1") || (has("SPORTS") && has("HARD")))
+        return {"SH", kSportsCyan};
+    if (has("SM") || has("S2") || (has("SPORTS") && has("MEDIUM")))
+        return {"SM", kSportsCyan};
+    if (has("SS") || has("S3") || (has("SPORTS") && has("SOFT")))
+        return {"SS", kSportsCyan};
     if (has("DIRT") || t == "D")
         return {"D", Color{228, 152, 56, 255}};
     if (has("SNOW") || t == "W")
         return {"W", Color{144, 214, 252, 255}};
-    if (has("N1") || has("N2") || has("N3") || t == "N")
-        return {"N", Color{168, 180, 200, 255}};
+    if (has("N1") || has("N2") || has("N3") || has("NORMAL") || has("ECONOMY") || has("COMFORT") || has("ROAD") || t == "N")
+        return {"N", kNormalGrey};
+    if (has("HARD")) return {"H", kHardWhite};
+    if (has("MEDIUM")) return {"M", kMedGold};
+    if (has("SOFT")) return {"S", kSoftRed};
 
     // Fallback to QuickWork integer tire index (0-2 normal, 3-5 sports, 6-7 racing hard, 8 med, 9-10 soft, 11 dirt, 12 snow)
     if (tire_idx >= 0) {
-        if (tire_idx <= 2) return {"N", Color{168, 180, 200, 255}};
-        if (tire_idx == 3) return {"SH", Color{64, 188, 246, 255}};
-        if (tire_idx == 4) return {"SM", Color{64, 188, 246, 255}};
-        if (tire_idx == 5) return {"SS", Color{64, 188, 246, 255}};
-        if (tire_idx <= 7) return {"H", Color{226, 48, 56, 255}};
-        if (tire_idx == 8) return {"M", Color{242, 198, 52, 255}};
-        if (tire_idx <= 10) return {"S", Color{244, 58, 66, 255}};
+        if (tire_idx <= 2) return {"N", kNormalGrey};
+        if (tire_idx == 3) return {"SH", kSportsCyan};
+        if (tire_idx == 4) return {"SM", kSportsCyan};
+        if (tire_idx == 5) return {"SS", kSportsCyan};
+        if (tire_idx <= 7) return {"H", kHardWhite};
+        if (tire_idx == 8) return {"M", kMedGold};
+        if (tire_idx <= 10) return {"S", kSoftRed};
         if (tire_idx == 11) return {"D", Color{228, 152, 56, 255}};
         if (tire_idx == 12) return {"W", Color{144, 214, 252, 255}};
     }
-    return {t.size() <= 2 && !t.empty() ? t : std::string("H"), Color{226, 48, 56, 255}};
+    return {t.size() <= 2 && !t.empty() ? t : std::string("H"), kHardWhite};
 }
 
 std::string course_country_code(const std::string& course_label, const std::string& course_name) {
