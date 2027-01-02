@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Generate crisp HD Brand Central UI assets for GT4 D-Spec 7:
-  - packaging/dspec_ui/brand_central_icons.png (1024x192 RGBA atlas, 4x supersampled)
-    Row 0 (y=0..64):    16 circular country flags (64x64 each)
-    Row 1 (y=64..128):  16 rectangular mini flags (56x38 centered in 64x64 each)
-    Row 2 (y=128..192): UI icons (0=Helmet, 1=Cross, 2=Triangle, 3=Circle, 4=Square, 5=ChevronDown)
+"""Generate crisp HD UI assets for GT4 D-Spec 7 (4x supersampled RGBA PNGs):
+  - packaging/dspec_ui/brand_central_icons.png (1024x192 RGBA atlas, 16x3 cells of 64x64)
+    Row 0 (y=0..64):    16 circular country flags
+    Row 1 (y=64..128):  16 rectangular mini flags
+    Row 2 (y=128..192): UI icons:
+      0=Helmet, 1=Cross, 2=Triangle, 3=Circle, 4=Square, 5=ChevronDown,
+      6=Transmission, 7=Steering, 8=Tire, 9=Laps, 10=AI Gear, 11=Play Triangle
+  - packaging/dspec_ui/gt4_dspec_badge.png (256x128 RGBA slanted GT4 D-SPEC 7 motorsport lockup)
 """
 
 import math

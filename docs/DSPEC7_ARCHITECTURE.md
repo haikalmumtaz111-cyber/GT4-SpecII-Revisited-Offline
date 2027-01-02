@@ -1,0 +1,112 @@
+# GT4 D-Spec 7 — Technical Architecture & Developer Playbook
+
+Panduan teknis lengkap untuk arsitektur **GT4 D-Spec 7 Native HD UI (UI v5)**, alur aset grafis, keputusan rekayasa penting (termasuk jebakan yang sudah pernah diselesaikan), dan prosedur build/verifikasi cepat.
+
+---
+
+## 1. Peta File Utama
+
+| File | Peran |
+|---|---|
+| `src/gt4r/app/dspec_menu_ui.h` | Deklarasi class `DspecMenuUi`, enum `PageKind` (13 halaman), cache tekstur GT4/disk, `SectorMap`, hitboxes, dan state navigasi/fade. |
+| `src/gt4r/app/dspec_menu_ui.cpp` | Siklus hidup tekstur (`load_tex`, `release_textures`), SDF 9-slice anti-aliased (`draw_aa_fill`, `draw_aa_frame`), `draw_widget_image` (dengan fallback `MakerRoot` image-pack), transisi dip-to-black, Garage/Online hop, serta implementasi `TopRoot`, `GameRoot`, `CategoryRoot`, `CourseRoot`, dan `ConfirmDialog`. |
+| `src/gt4r/app/dspec_menu_ui_v5.cpp` | Implementasi Bab A & B v5: `MakerRoot`, `CarRoot`, `SettingPopup`, `QuickGrid`, `OptionRoot`, `ReplayTheaterRoot`, `LobbyRoot`, `HomeRoot`, parser telemetri `SpecDb`, ekstraktor warna cat `collect_specdb_paints`, dan widget cycler `cycle_popup_widget`. |
+| `src/gt4r/app/dspec_ui.h` / `dspec_ui.cpp` | Utilitas inti D-Spec 7: terjemahan `dspec::tr(en, id)`, font HiDPI Barlow (`font_draw`, `font_center_in`, `font_right`, `font_width`, `font_clip`), gradasi `draw_grad_v`/`draw_grad_h`, dan `compute_safe_zone(app, ui)`. |
+| `src/gt4r/app/menu_cars.h` / `menu_cars.cpp` | Renderer mobil 3D untuk `CarRoot` & `SettingPopup`: `set_hide_stage`, `set_paddock_turntable`, `set_paddock_reflection`, `last_car_yaw()`, serta proyeksi 3D `draw_paddock_turntable` langsung pada bidang `y = 0`. |
+| `packaging/make_brand_central_art.py` | Generator deterministik Python (Pillow, 4× supersampled) untuk `brand_central_icons.png` dan `gt4_dspec_badge.png`. |
+| `packaging/dspec_ui/*.png` | 13 aset PNG HD yang di-embed langsung ke biner lewat `CMakeLists.txt` (`gt4r_dspec_art` → `namespace gt4r::dspec_art`). |
+| `CMakeLists.txt` | Konfigurasi `GT4R_DSPEC_ART_FILES` dan custom command `EmbedFiles.cmake` untuk menghasilkan `generated/dspec_art_data.cpp`. |
+| `.github/workflows/offline-android.yml` | Pipeline CI otomatis build APK `arm64-v8a` signed release saat push ke `main` + upload artifact & release `offline-latest`. |
+
+---
+
+## 2. Daftar Aset Embedded (`packaging/dspec_ui/`)
+
+Semua file di bawah ini di-embed ke target `gt4r_dspec_art`. **Penting:** `gt3r::decode_png` hanya mendukung RGB/RGBA PNG — **jangan simpan PNG dalam mode palette (`P`)**.
+
+| File PNG | Simbol C++ (`gt4r::dspec_art`) | Penggunaan |
+|---|---|---|
+| `title_bg.png` | `kTitleBgPng` | Latar Main Menu (`TopRoot`) |
+| `gt4_logo.png` | `kGt4LogoPng` | Logo utama di Main Menu (`TopRoot`) |
+| `arcade_bg.png` | `kArcadeBgPng` | Latar blur Arcade Mode (`GameRoot`) |
+| `card_garage.png` | `kCardGaragePng` | Kartu Garage di `GameRoot` |
+| `card_single.png` | `kCardSinglePng` | Kartu Single Race di `GameRoot` |
+| `card_timetrial.png` | `kCardTimeTrialPng` | Kartu Time Trial di `GameRoot` |
+| `card_2p.png` | `kCard2PPng` | Kartu 2P Battle di `GameRoot` |
+| `card_online.png` | `kCardOnlinePng` | Kartu Online di `GameRoot` |
+| `category_bg.png` | `kCategoryBgPng` | Latar full-bleed `CategoryRoot` |
+| `world_map_bg.png` | `kWorldMapBgPng` | Peta dunia flat dark `MakerRoot` (Brand Central) |
+| `brand_central_icons.png` | `kBrandCentralIconsPng` | Atlas 1024×192 RGBA (16 kolom × 3 baris, 64×64/sel) |
+| `paddock_garage_bg.png` | `kPaddockGarageBgPng` | Garasi paddock flat-floor dark concrete (50mm DOF, tanpa garis lantai) |
+| `gt4_dspec_badge.png` | `kGt4DspecBadgePng` | Badge motorsport miring `GT4 D-SPEC 7` (256×128 RGBA, 4× SS) |
+
+### Peta Atlas `brand_central_icons.png` (64×64 per sel)
+
+- **Baris 0 (`y = 0..64`):** 16 bendera bulat (`ALL, USA, JPN, ITA, GER, GBR, FRA, AUS, KOR, SWE, ESP, NED, BEL, CHE, AUT, CAN`).
+- **Baris 1 (`y = 64..128`):** 16 bendera persegi panjang mini (urutan sama).
+- **Baris 2 (`y = 128..192`):** Ikon UI:
+  - `col 0`: Helmet avatar
+  - `col 1..4`: Tombol PlayStation berwarna (`Cross` biru, `Triangle` hijau, `Circle` merah, `Square` pink)
+  - `col 5`: Chevron Down
+  - `col 6..11` *(putih polos — di-tint saat runtime lewat `draw_brand_icon_tinted`)*:
+    - `col 6`: Shifter H-pattern (Transmisi)
+    - `col 7`: Setir 3-spoke (Bantuan Kemudi)
+    - `col 8`: Ban & velg 5-spoke (Ban)
+    - `col 9`: Panah loop (Jumlah Lap)
+    - `col 10`: Gir 8-gigi (Kesulitan AI)
+    - `col 11`: Segitiga Play `▶` (Mulai Balapan / OK)
+
+Untuk meregenerasi `brand_central_icons.png` dan `gt4_dspec_badge.png`:
+```bash
+python3 packaging/make_brand_central_art.py
+```
+
+---
+
+## 3. Keputusan Teknis & Pelajaran Penting (Engineering Notes)
+
+### A. Proyeksi Turntable 3D Asli di `CarRoot` (Mengatasi Rasio Layar 20:9)
+- **Masalah lama:** Turntable yang digambar di gambar backdrop 2D (16:9) bergeser ke bawah saat di-crop `draw_cover` pada layar HP 20:9, sehingga roda mobil 3D tampak berdiri di tepi piringan.
+- **Solusi permanen:**
+  1. `paddock_garage_bg.png` dibuat **flat concrete floor murni** (tanpa lingkaran atau garis lantai tercetak).
+  2. `MenuCars::draw_paddock_turntable()` di `src/gt4r/app/menu_cars.cpp` memproyeksikan lingkaran turntable 72-segmen, cincin LED putih dingin, seam radial berputar (`-yaw_rad`), dan bayangan kontak AO langsung pada koordinat dunia **`y = 0`** menggunakan matriks `proj * view` kamera GT4.
+  3. Hasilnya selalu 100% terkunci pada roda mobil di segala rasio layar (16:9, 20:9, 21:9, 4:3) + refleksi cermin 3D real-time (`set_paddock_reflection(0.22f)`).
+
+### B. Mekanisme Input `OptionMenu` & `SliderBar` di `SettingPopup`
+- **Masalah lama:** Mengirim `rt.key(menu::Key::Left/Right)` langsung ke `OptionMenu` yang tertutup **diabaikan** oleh `widget_classes.cpp` (`OptionMenu` hanya menerima `Key::Accept` untuk membuka dropdown, lalu `Up`/`Down`, lalu `Accept`). Hal sama berlaku untuk `SliderBar` dengan mode `popup = 1`.
+- **Solusi permanen:** Helper `cycle_popup_widget()` di `src/gt4r/app/dspec_menu_ui_v5.cpp`:
+  - Untuk `OptionMenu`: fokuskan widget → `Accept` (memicu `onPopupOpen`) → hitung item `sensitive` berikutnya → set properti `index` → fokuskan widget → `Accept` (memicu `option_close`, `arrange_option_menu`, `onValueChanged`, `onPopupClosed`, dan suara klik).
+  - Untuk `SliderBar`/`ScaleBar`: deteksi `popup` & sumbu (`direction`/`horizontal`), buka bila perlu, kirim tombol arah, wrap bila diminta (tombol `X` di batas maksimum), lalu tutup & commit.
+
+### C. Membaca Spesifikasi & Warna Pabrikan Asli dari `SpecDb`
+- **Statistik & kurva dyno (`parse_car_stats`):** Menggunakan `gt4r/formats/db/car_parts.h` (`db::car_parts`, `db::Engine`, `db::Chassis`, `db::Drivetrain`, `db::Gear`) sehingga angka HP, Nm, KG, distribusi bobot F/R, batas RPM, dan bentuk kurva tenaga/torsi akurat untuk seluruh mobil — tidak pernah menampilkan `----`.
+- **Warna cat asli (`collect_specdb_paints`):** `ColScroll::SelectBox` di GT4 belum terisi sebelum user menekan `X`. Karena itu warna pabrikan dibaca langsung dari tabel `CAR_VARIATION_<lang>` dan `VARIATION<lang>` (plus `<lang>_StrDB` / `UnistrDB`), sambil menghormati flag hidden-paint GT4 (`GENERIC_CAR` `row[0x12] & 2`) dan `car_color` pada `CarFace`.
+
+### D. Aturan Visual & Safe-Zone Android
+1. **Touch Safe-Zone:** Selalu hitung `dspec::compute_safe_zone(app, ui)` agar header, kartu, filmstrip, dan footer tidak pernah tertutup tombol sentuh Android (`L1`, `SEL`, `D-Pad`, `R1`, `START`, `△□○✕`).
+2. **Tipografi & Simbol:** Gunakan `dspec::font_*` (Barlow HiDPI). Jangan pakai karakter Unicode seperti `•` yang tidak tersedia di Barlow; gambar lingkaran geometris (`ui.fill_circle`) untuk separator.
+3. **Sudut Melengkung (Rounded Cards):** Gunakan SDF 9-slice `draw_aa_fill` / `draw_aa_frame`. Hindari menempelkan `ui.fill(...)` persegi tajam tepat di sudut kartu karena akan menonjol keluar dari radius sudut.
+4. **`script::Value`:** Tidak memiliki method `as_int()` — gunakan `int(std::lround(v->value.as_float()))`.
+
+---
+
+## 4. Verifikasi Build Lokal (Headless Linux)
+
+Sebelum melakukan commit/push, kompilasi objek yang diubah secara lokal tanpa perlu paket X11/Wayland (~30 detik):
+
+```bash
+cmake -B build-check -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DSDL_UNIX_CONSOLE_BUILD=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_KMSDRM=OFF \
+  -DSDL_ALSA=OFF -DSDL_PULSEAUDIO=OFF -DSDL_PIPEWIRE=OFF -DSDL_VULKAN=OFF
+
+ninja -C build-check gt4r_dspec_art \
+  CMakeFiles/gt4r.dir/src/gt4r/app/menu_cars.cpp.o \
+  CMakeFiles/gt4r.dir/src/gt4r/app/dspec_menu_ui.cpp.o \
+  CMakeFiles/gt4r.dir/src/gt4r/app/dspec_menu_ui_v5.cpp.o
+```
+
+> **Penting sebelum commit:** Proses configure CMake menerapkan `patches/engine/*.patch` ke dalam submodule `engine/gt3r`. Selalu bersihkan direktori build sementara dan reset submodule agar `git status` tetap bersih:
+> ```bash
+> rm -rf build-check
+> git -C engine/gt3r checkout -- . && git -C engine/gt3r clean -fd
+> ```

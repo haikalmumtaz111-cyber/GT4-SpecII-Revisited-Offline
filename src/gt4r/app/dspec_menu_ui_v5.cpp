@@ -3431,7 +3431,7 @@ void DspecMenuUi::render_quick_grid(App& app, Runtime& rt, LiveWidget& page, Ui&
         }
 
         // Bold tabular position number box (01..06)
-        char pbuf[8];
+        char pbuf[16];
         const int pnum = !pos_s.empty() ? std::atoi(pos_s.c_str()) : (grid_abs + 1);
         std::snprintf(pbuf, sizeof(pbuf), "%02d", std::max(1, pnum));
         const UiRect pbox{rbox.x + 2.0f, rbox.y + 2.0f, 22.0f, rbox.h - 4.0f};

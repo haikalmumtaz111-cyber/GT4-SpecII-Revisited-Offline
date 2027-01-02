@@ -1,0 +1,75 @@
+# GT4 D-Spec 7 — Progress Log & Roadmap
+
+Catatan progres pengembangan **GT4 D-Spec 7** (fork Android offline dari GT4 R-Spec / Gran Turismo 4 Spec II Revisited) dengan fokus rombak antarmuka **Native HD UI v5 (GT7 Dark Glass & AC EVO Paddock)**, dukungan penuh kontrol sentuh Android, bahasa **English / Bahasa Indonesia**, serta fitur balap & kamera modern.
+
+- **Package ID Android:** `org.gt4revisited.gt4r.specii.offline` (side-by-side, tidak bentrok dengan build upstream)
+- **Launcher Label:** `GT4 D-Spec 7`
+- **Signing:** Release permanen via GitHub Actions secret (`offline-android.yml`)
+- **Direct Download APK:** Release tag [`offline-latest`](https://github.com/haikalmumtaz111-cyber/GT4-SpecII-Revisited-Offline/releases/tag/offline-latest) (`GT4-D-Spec-7-arm64.apk`)
+- **Panduan Teknis & Arsitektur:** [`docs/DSPEC7_ARCHITECTURE.md`](DSPEC7_ARCHITECTURE.md)
+
+---
+
+## 1. Status Menu Native HD UI v5
+
+Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, dan renderer 3D asli GT4** (zero perubahan perilaku core game), dengan tampilan HD native melalui `DspecMenuUi`.
+
+### Bab A — Core Racing Flow
+
+| # | Halaman GT4 | Konsep Desain | Status | Verifikasi di HP Android | Catatan & Commit Kunci |
+|---|---|---|---|---|---|
+| 1 | `TopRoot` | Main Menu — Asymmetric Left Glass Panel (Opsi B) | **Selesai** | ✅ Terverifikasi | `67d11f2`, `4288ab7`, `efca775` — HiDPI Barlow, safe-zone, smooth dip-to-black |
+| 2 | `GameRoot` | Arcade Mode — Forza 5-Card Grid + Garage/Online Hops | **Selesai** | ✅ Terverifikasi | `67d11f2`, `85533cd`, `4288ab7` — Hop aman Arcade ↔ GT Mode Garage & Online |
+| 3 | `CategoryRoot` | Track Category — Ide 3 Full-Bleed Asymmetric List | **Selesai** | ✅ Terverifikasi | `41579fd`, `efca775` — Judul mode dinamis, SDF anti-aliased frame |
+| 4 | `CourseRoot` | Circuit Select — GT7 World Circuits + Real RNW4 Sector Map | **Selesai** | ✅ Terverifikasi | `41579fd` — Peta sirkuit real S1/S2/S3 dari data RNW4 + Normal/Reverse |
+| 5 | `MakerRoot` | Dealer / Brand Central — World Map + Circular Flag Rail | **Selesai** | ✅ Terverifikasi | `f1d04a9` — Peta dunia flat dark, atlas bendera 4× SS, `ArcadeProject::MakerData` & `CarData`, corner-bracket focus |
+| 6 | `CarRoot` | Car Showroom — AC EVO Paddock 3D Showroom | **Selesai** | ✅ Terverifikasi | `c6b0aab`, `c00fc47`, `76e8f07`, `7971f8f` — True 3D `y=0` turntable berputar + refleksi lantai 3D real-time, SpecDb dyno/paints asli, badge `GT4 D-SPEC 7`, header kaca transparan |
+| 7 | `SettingPopup` | Driving Options (`OPSI MENGEMUDI`) — Frosted Glass Modal | **Selesai (Menunggu cek HP)** | ⏳ Siap dites (`7971f8f`) | `7971f8f` — Fix input `OptionMenu`/`SliderBar` (Kiri/Kanan/`X`/Tap), label & ikon 4× SS, latar 3D mobil bersih |
+| 8 | `QuickGrid` | Pre-Race Starting Grid — F1 Broadcast Grid | **Implementasi Awal** | 🔄 Antrean audit preview | `34e0694` — Sudah ada base UI v5, siap dicocokkan detailnya dengan preview |
+
+### Bab B — Supporting Menus & Dialog Global
+
+| # | Halaman GT4 | Konsep Desain | Status | Catatan |
+|---|---|---|---|---|
+| 9 | `ConfirmDialog` | Modal Konfirmasi Native (Global) | **Selesai** | `efca775` — Menggantikan dialog mentah GT4 secara global |
+| 10 | `OptionRoot` | Game Options — 3-Group Glass Card Grid | **Implementasi Awal** | `34e0694` — Antrean polish preview |
+| 11 | `ReplayTheaterRoot` | Replay Theater — Showcase Cards + Tip FPV Drone | **Implementasi Awal** | `34e0694` — Antrean polish preview |
+| 12 | `LobbyRoot` | Online Battle Home — 5-Item Left Glass Hub | **Implementasi Awal** | `34e0694` — Antrean polish preview |
+| 13 | `HomeRoot` | GT Mode Home / Garage — Minimalist Left Sidebar | **Implementasi Awal** | `34e0694` — Antrean polish preview |
+
+---
+
+## 2. Fitur Unggulan Lain di GT4 D-Spec 7
+
+- **Bahasa English / Bahasa Indonesia (`dspec::tr`)**: Pengalihan bahasa instan dari Settings/Hub untuk seluruh menu native HD.
+- **F1 2026 Telemetry HUD**: Indikator ERS / S-Mode / Overtake, dynamic rotating minimap dengan auto-zoom & badge sektor anti-tabrakan, serta stopwatch Fastest Lap (`f59f6ff`, `f1e830a`).
+- **Universal Real-Time FPV Cinema Drone Camera**: Kamera drone sinematik di semua replay (`R1` untuk ganti mode, `L1` untuk mematikan) (`4a368d6`).
+- **Custom Offline AI Tuning**: Pengaturan pace & grip ban AI offline yang fleksibel.
+- **Android Touch Safe-Zone Engine**: Tata letak otomatis menjauhi tombol virtual `L1`, `SEL`, `D-Pad`, `R1`, `START`, dan `△□○✕` pada layar lebar (20:9 / notch).
+
+---
+
+## 3. Kronologi Commit Utama (Terbaru → Terlama)
+
+| Commit | Ringkasan Perubahan |
+|---|---|
+| `7971f8f` | **CarRoot 5-point polish & SettingPopup overhaul + input fix:** Badge motorsport `GT4 D-SPEC 7` 4× SS, header kaca transparan + gradasi garis merah halus, warna asli langsung dari `SpecDb` (`CAR_VARIATION_*`/`VARIATION*`), hapus bug garis merah nongol di kartu telemetri; perbaiki bug input `OptionMenu`/`SliderBar` di `SettingPopup` via `cycle_popup_widget` + rombak visual modal frosted glass + ikon opsi 4× SS. |
+| `76e8f07` | **True 3D `y=0` Spinning Turntable:** Proyeksi piringan putar 3D 72-segmen + cincin LED + seam radial yang berputar sinkron dengan `yaw` mobil dan bayangan kontak AO langsung dari matriks kamera `proj * view` GT4 di atas garasi flat-floor (mengatasi ketidakcocokan perspektif 2D di layar 20:9). |
+| `c00fc47` | **CarRoot Realism Upgrade:** Refleksi lantai 3D real-time (`set_paddock_reflection`), paralaks latar sinkron `last_car_yaw()`, cache emblem pabrikan (`maker_logo_cache_`) + fallback image-pack `MakerRoot`. |
+| `c6b0aab` | **CarRoot AC EVO Paddock Overhaul:** Garasi paddock HD, `MenuCars::set_hide_stage(true)`, telemetri dyno real dari `db::car_parts` (`Engine`, `Chassis`, `Drivetrain`, `Gear`), sinkronisasi highlight filmstrip dengan `current_car_code`. |
+| `f1d04a9` | **MakerRoot Brand Central Overhaul:** Peta dunia dark flat, atlas bendera bulat & mini 4× SS (`brand_central_icons.png`), data negara & jumlah mobil dari VM `ArcadeProject::MakerData`/`CarData`, kartu fokus corner-bracket glowing. |
+| `efca775` | **UI v5 Tahap 1:** Pembersihan aset anti-AI-slop, tipografi HiDPI Barlow, sistem `TouchSafeZone`, dan `ConfirmDialog` native. |
+| `34e0694` | **UI v5 Fondasi Bab A & B:** Kerangka lengkap 12 halaman flagship native HD UI. |
+| `4a368d6` | **FPV Cinema Drone Camera:** Kamera drone real-time universal untuk replay. |
+| `41579fd` | **UI v4:** Kurva SDF anti-aliased 9-slice, `CategoryRoot` Ide 3, `CourseRoot` dengan peta sektor RNW4 S1/S2/S3. |
+| `4288ab7` | **UI v3:** Main Menu asimetris kiri, transisi fade halus antar halaman, touch-safe margins. |
+| `67d11f2` | **UI v1/v2:** Rombak awal Main Menu, Forza 5-Card Arcade Mode, dan 4-Wing Category Select. |
+| `6741c90` | **Rilis Awal GT4 D-Spec 7:** Tema GT7 Dark Glass, switch EN/ID, ikon & hero art baru, serta release signing permanen Android. |
+
+---
+
+## 4. Rencana Berikutnya (Next Up)
+
+1. **Verifikasi `SettingPopup` (`OPSI MENGEMUDI`) di HP Android** (cek tampilan frosted modal + tes ganti Transmisi, Bantuan Kemudi, Ban, Jumlah Lap, Kesulitan AI via D-Pad, `X`, dan tap).
+2. **Audit & Polish `QuickGrid` (Pre-Race Starting Grid)** agar 100% sesuai desain preview F1 Broadcast Grid.
+3. **Audit & Polish Bab B** (`OptionRoot`, `ReplayTheaterRoot`, `LobbyRoot`, `HomeRoot`) satu per satu berdasarkan hasil tes perangkat asli.
