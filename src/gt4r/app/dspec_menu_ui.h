@@ -95,6 +95,7 @@ private:
         CarRoot,
         SettingPopup,
         QuickGrid,
+        QuickTunePopup,
         OptionRoot,
         ReplayTheaterRoot,
         LobbyRoot,
@@ -189,6 +190,7 @@ private:
     Action update_car(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
     Action update_setting_popup(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
     Action update_quick_grid(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
+    Action update_quick_tune(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
     Action update_option(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
     Action update_replay_theater(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
     Action update_lobby(App& app, menu::Runtime& rt, menu::LiveWidget& page, const gt3r::MenuInput& m, bool keys_on);
@@ -198,6 +200,7 @@ private:
     void render_car(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui, MenuCars* cars, bool dimmed_for_popup = false);
     void render_setting_popup(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui, MenuCars* cars);
     void render_quick_grid(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
+    void render_quick_tune(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
     void render_option(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
     void render_replay_theater(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
     void render_lobby(App& app, menu::Runtime& rt, menu::LiveWidget& page, gt3r::Ui& ui);
@@ -297,6 +300,15 @@ private:
     gt3r::HitList quick_btn_hits_;
     gt3r::UiRect quick_prev_rows_btn_{};
     gt3r::UiRect quick_next_rows_btn_{};
+
+    gt3r::HitList qt_row_hits_;
+    gt3r::HitList qt_left_hits_;
+    gt3r::HitList qt_right_hits_;
+    gt3r::HitList qt_slider_hits_;
+    gt3r::UiRect qt_ok_btn_{};
+    gt3r::UiRect qt_reset_btn_{};
+    gt3r::UiRect qt_cancel_btn_{};
+    int qt_focus_slot_ = 0; // 0..7 controls, 8=OK, 9=RESET, 10=CANCEL
 
     gt3r::HitList option_hits_;
     gt3r::UiRect option_back_btn_{};

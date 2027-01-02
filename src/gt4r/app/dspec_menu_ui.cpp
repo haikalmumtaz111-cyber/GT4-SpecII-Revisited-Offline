@@ -751,6 +751,7 @@ DspecMenuUi::PageKind DspecMenuUi::classify_single_page(const std::string& proj,
         return PageKind::None;
     }
     if (proj.rfind("quick", 0) == 0) {
+        if (page.name == "QuickTunePopup") return PageKind::QuickTunePopup;
         // Pre-Race Starting Grid (e.g. quick-arcade / quick-single / quick-race) when Grid1..Grid6 table is active.
         if (page.child("Grid1") && page.child("Grid1")->child("GridNumber") && page.child("Grid6")) {
             return PageKind::QuickGrid;
@@ -1308,7 +1309,9 @@ void DspecMenuUi::tick_transition(App& /*app*/, Runtime& rt, float dt, bool play
             const bool is_modal = (page_key.find("::ConfirmDialog") != std::string::npos ||
                                    last_page_key_.find("::ConfirmDialog") != std::string::npos ||
                                    page_key.find("::SettingPopup") != std::string::npos ||
-                                   last_page_key_.find("::SettingPopup") != std::string::npos);
+                                   last_page_key_.find("::SettingPopup") != std::string::npos ||
+                                   page_key.find("::QuickTunePopup") != std::string::npos ||
+                                   last_page_key_.find("::QuickTunePopup") != std::string::npos);
             if (!is_modal && rt.fade_cover() < 0.35f) {
                 fade_in_alpha_ = std::max(fade_in_alpha_, 0.96f);
             }
@@ -1364,6 +1367,8 @@ DspecMenuUi::Action DspecMenuUi::update(App& app, Runtime& rt, const MenuInput& 
                 if (foc && wings[static_cast<std::size_t>(s)] == foc) cat_sel_ = s;
         } else if (kind == PageKind::MakerRoot) {
             maker_auto_focused_ = false;
+        } else if (kind == PageKind::QuickTunePopup) {
+            qt_focus_slot_ = 0;
         }
     }
 
@@ -1378,6 +1383,7 @@ DspecMenuUi::Action DspecMenuUi::update(App& app, Runtime& rt, const MenuInput& 
     case PageKind::CarRoot: return update_car(app, rt, *page, m, keys_on);
     case PageKind::SettingPopup: return update_setting_popup(app, rt, *page, m, keys_on);
     case PageKind::QuickGrid: return update_quick_grid(app, rt, *page, m, keys_on);
+    case PageKind::QuickTunePopup: return update_quick_tune(app, rt, *page, m, keys_on);
     case PageKind::OptionRoot: return update_option(app, rt, *page, m, keys_on);
     case PageKind::ReplayTheaterRoot: return update_replay_theater(app, rt, *page, m, keys_on);
     case PageKind::LobbyRoot: return update_lobby(app, rt, *page, m, keys_on);
@@ -1744,6 +1750,7 @@ void DspecMenuUi::render_page_kind(PageKind kind, App& app, Runtime& rt, LiveWid
     case PageKind::CarRoot: render_car(app, rt, page, ui, cars, false); break;
     case PageKind::SettingPopup: render_setting_popup(app, rt, page, ui, cars); break;
     case PageKind::QuickGrid: render_quick_grid(app, rt, page, ui); break;
+    case PageKind::QuickTunePopup: render_quick_tune(app, rt, page, ui); break;
     case PageKind::OptionRoot: render_option(app, rt, page, ui); break;
     case PageKind::ReplayTheaterRoot: render_replay_theater(app, rt, page, ui); break;
     case PageKind::LobbyRoot: render_lobby(app, rt, page, ui); break;

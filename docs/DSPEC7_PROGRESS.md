@@ -24,18 +24,19 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 | 4 | `CourseRoot` | Circuit Select — GT7 World Circuits + Real RNW4 Sector Map | **Selesai** | ✅ Terverifikasi | `41579fd` — Peta sirkuit real S1/S2/S3 dari data RNW4 + Normal/Reverse |
 | 5 | `MakerRoot` | Dealer / Brand Central — World Map + Circular Flag Rail | **Selesai** | ✅ Terverifikasi | `f1d04a9` — Peta dunia flat dark, atlas bendera 4× SS, `ArcadeProject::MakerData` & `CarData`, corner-bracket focus |
 | 6 | `CarRoot` | Car Showroom — AC EVO Paddock 3D Showroom | **Selesai** | ✅ Terverifikasi | `c6b0aab`, `c00fc47`, `76e8f07`, `7971f8f` — True 3D `y=0` turntable berputar + refleksi lantai 3D real-time, SpecDb dyno/paints asli, badge `GT4 D-SPEC 7`, header kaca transparan |
-| 7 | `SettingPopup` | Driving Options (`OPSI MENGEMUDI`) — Frosted Glass Modal | **Selesai (Menunggu cek HP)** | ⏳ Siap dites (`7971f8f`) | `7971f8f` — Fix input `OptionMenu`/`SliderBar` (Kiri/Kanan/`X`/Tap), label & ikon 4× SS, latar 3D mobil bersih |
-| 8 | `QuickGrid` | Pre-Race Starting Grid — F1 Broadcast Grid | **Selesai (Menunggu cek HP)** | ⏳ Siap dites | Rombak total F1 Broadcast: banner miring `GT4 D-SPEC 7` + bendera negara sirkuit, tabel HiDPI Barlow + `HP`/`KG` asli `SpecDb`, corner slash `01..06`, cincin ban F1 smooth, dock crimson glass |
+| 7 | `SettingPopup` | Driving Options (`OPSI MENGEMUDI`) — Frosted Glass Modal | **Selesai** | ✅ Terverifikasi | `7971f8f` — Fix input `OptionMenu`/`SliderBar` (Kiri/Kanan/`X`/Tap), label & ikon 4× SS, latar 3D mobil bersih |
+| 8 | `QuickGrid` | Pre-Race Starting Grid — F1 Broadcast Grid | **Selesai** | ✅ Terverifikasi | `7d5fea2` — Rombak total F1 Broadcast: banner miring `GT4 D-SPEC 7` + bendera negara sirkuit, tabel HiDPI Barlow + `HP`/`KG` asli `SpecDb`, corner slash `01..06`, cincin ban F1 smooth, dock crimson glass |
+| 9 | `QuickTunePopup` | Quick Tune-up (`QUICK TUNE // CAR SETUP`) — F1 Pit Wall (Opsi 2) | **Selesai (Menunggu cek HP)** | ⏳ Siap dites | Banner miring `GT4 D-SPEC 7` + sub-banner nama mobil, panel kiri slider zero-center Power/Weight/Top Speed + Driving Aids/Transmission, Live Telemetry delta HP/KG/KG:HP real-time, Tire Strategy + skematik sasis 4-roda live, dock crimson glass (`APPLY / RESET / CANCEL`) |
 
 ### Bab B — Supporting Menus & Dialog Global
 
 | # | Halaman GT4 | Konsep Desain | Status | Catatan |
 |---|---|---|---|---|
-| 9 | `ConfirmDialog` | Modal Konfirmasi Native (Global) | **Selesai** | `efca775` — Menggantikan dialog mentah GT4 secara global |
-| 10 | `OptionRoot` | Game Options — 3-Group Glass Card Grid | **Implementasi Awal** | `34e0694` — Antrean polish preview |
-| 11 | `ReplayTheaterRoot` | Replay Theater — Showcase Cards + Tip FPV Drone | **Implementasi Awal** | `34e0694` — Antrean polish preview |
-| 12 | `LobbyRoot` | Online Battle Home — 5-Item Left Glass Hub | **Implementasi Awal** | `34e0694` — Antrean polish preview |
-| 13 | `HomeRoot` | GT Mode Home / Garage — Minimalist Left Sidebar | **Implementasi Awal** | `34e0694` — Antrean polish preview |
+| 10 | `ConfirmDialog` | Modal Konfirmasi Native (Global) | **Selesai** | `efca775` — Menggantikan dialog mentah GT4 secara global |
+| 11 | `OptionRoot` | Game Options — 3-Group Glass Card Grid | **Implementasi Awal** | `34e0694` — Antrean polish preview |
+| 12 | `ReplayTheaterRoot` | Replay Theater — Showcase Cards + Tip FPV Drone | **Implementasi Awal** | `34e0694` — Antrean polish preview |
+| 13 | `LobbyRoot` | Online Battle Home — 5-Item Left Glass Hub | **Implementasi Awal** | `34e0694` — Antrean polish preview |
+| 14 | `HomeRoot` | GT Mode Home / Garage — Minimalist Left Sidebar | **Implementasi Awal** | `34e0694` — Antrean polish preview |
 
 ---
 
@@ -53,6 +54,9 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 
 | Commit | Ringkasan Perubahan |
 |---|---|
+| *terbaru* | **QuickTunePopup F1 Pit Wall Overhaul (Opsi 2):** Rombak total `QuickTunePopup` (`QUICK TUNE // CAR SETUP`) dengan header miring `GT4 D-SPEC 7`, slider zero-center interaktif Power/Weight/Top Speed + selector Driving Aids/Transmission, kartu Live Telemetry HP/KG/KG:HP dengan badge delta hijau/merah + bar stock-vs-tuned, kartu Tire Strategy lengkap dengan skematik sasis 4-roda live, serta dock crimson glass (`APPLY SETUP / RESET / CANCEL`) dengan dukungan penuh D-Pad, `X`/`△`, dan tap/drag sentuh. |
+| `7d5fea2` | **QuickGrid F1 Broadcast Overhaul:** Banner miring `GT4 D-SPEC 7` + bendera negara sirkuit, tabel HiDPI Barlow + `HP`/`KG` asli `SpecDb`, corner slash `01..06`, cincin ban F1 smooth 32-segmen + fix prioritas warna `RSH`/`RH` sebelum `RS`, support huruf kapital UTF-8 Latin-1 (`NÜRBURGRING`), dan dock crimson glass. |
+| `25e952b` | **Dokumentasi & Rapih Repo:** Menambahkan `docs/DSPEC7_PROGRESS.md`, `docs/DSPEC7_ARCHITECTURE.md`, dan ringkasan fork di `README.md`. |
 | `7971f8f` | **CarRoot 5-point polish & SettingPopup overhaul + input fix:** Badge motorsport `GT4 D-SPEC 7` 4× SS, header kaca transparan + gradasi garis merah halus, warna asli langsung dari `SpecDb` (`CAR_VARIATION_*`/`VARIATION*`), hapus bug garis merah nongol di kartu telemetri; perbaiki bug input `OptionMenu`/`SliderBar` di `SettingPopup` via `cycle_popup_widget` + rombak visual modal frosted glass + ikon opsi 4× SS. |
 | `76e8f07` | **True 3D `y=0` Spinning Turntable:** Proyeksi piringan putar 3D 72-segmen + cincin LED + seam radial yang berputar sinkron dengan `yaw` mobil dan bayangan kontak AO langsung dari matriks kamera `proj * view` GT4 di atas garasi flat-floor (mengatasi ketidakcocokan perspektif 2D di layar 20:9). |
 | `c00fc47` | **CarRoot Realism Upgrade:** Refleksi lantai 3D real-time (`set_paddock_reflection`), paralaks latar sinkron `last_car_yaw()`, cache emblem pabrikan (`maker_logo_cache_`) + fallback image-pack `MakerRoot`. |
@@ -70,6 +74,5 @@ Semua menu utama berjalan di atas **script, audio, save state, database SpecDb, 
 
 ## 4. Rencana Berikutnya (Next Up)
 
-1. **Verifikasi `SettingPopup` (`OPSI MENGEMUDI`) di HP Android** (cek tampilan frosted modal + tes ganti Transmisi, Bantuan Kemudi, Ban, Jumlah Lap, Kesulitan AI via D-Pad, `X`, dan tap).
-2. **Audit & Polish `QuickGrid` (Pre-Race Starting Grid)** agar 100% sesuai desain preview F1 Broadcast Grid.
-3. **Audit & Polish Bab B** (`OptionRoot`, `ReplayTheaterRoot`, `LobbyRoot`, `HomeRoot`) satu per satu berdasarkan hasil tes perangkat asli.
+1. **Verifikasi `QuickTunePopup` (`QUICK TUNE // CAR SETUP`) di HP Android** (cek tampilan F1 Pit Wall + tes geser slider Power/Weight/Top Speed, ganti Driving Aids/Transmission/Tire Type/Front/Rear Tires, cek update Live Telemetry & skematik 4-roda, dan tombol `APPLY SETUP` / `RESET` / `CANCEL`).
+2. **Audit & Polish Bab B** (`OptionRoot`, `ReplayTheaterRoot`, `LobbyRoot`, `HomeRoot`) satu per satu berdasarkan hasil tes perangkat asli.
